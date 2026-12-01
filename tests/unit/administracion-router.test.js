@@ -1121,3 +1121,24 @@ describe('personal list (fincas 0107)', () => {
     expect(r.status).toBe(403);
   });
 });
+
+describe('personal candidates (fincas 0108)', () => {
+  test('Registrar personal sends the chosen account, never a typed name', () => {
+    expect(FORMS.personal.fn).toBe('admin_register_staff_v2');
+    expect(toParams(FORMS.personal, { perfilId: 'u-1', nombre: 'X', monto: 900, dia: 5 }, 'farm-rosal'))
+      .toEqual({ p_business_id: 'farm-rosal', p_profile_id: 'u-1', p_amount: 900, p_day: 5 });
+  });
+  test('the team members not in Personal yet come from staff_candidates', async () => {
+    const fetchImpl = jest.fn(async () => reply(200, [{ id: 'u-1', nombre: 'Ana' }]));
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const r = await call(server, '/api/administracion/BIZ-002/personal/candidatos', { token: 't', method: 'GET' });
+    await new Promise(res => server.close(res));
+    expect(r.body).toEqual({ equipo: [{ id: 'u-1', nombre: 'Ana' }] });
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/staff_candidates$/);
+  });
+});

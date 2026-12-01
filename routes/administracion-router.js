@@ -185,9 +185,10 @@ const FORMS = Object.freeze({
   },
   // Registrar personal (General Manager, 1 Dec 2026; fincas 0107, owners only): a person with a monthly sueldo of
   // category Personal; from its day each month it waits in Finanzas.
+  // Since fincas 0108 the person is chosen from the team (their app account), never typed (General Manager, 1 Dec 2026).
   personal: {
-    fn: 'admin_register_staff',
-    fields: { nombre: 'p_name', monto: 'p_amount', dia: 'p_day', documento: 'p_dni_or_ruc', telefono: 'p_phone',
+    fn: 'admin_register_staff_v2',
+    fields: { perfilId: 'p_profile_id', monto: 'p_amount', dia: 'p_day', documento: 'p_dni_or_ruc', telefono: 'p_phone',
       tipoCuenta: 'p_account_kind', numero: 'p_number', banco: 'p_bank', titular: 'p_holder' },
   },
   quitarMensual: {
@@ -608,6 +609,17 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven el personal.' });
       const lista = Array.isArray(r.data.personal) ? r.data.personal : [];
       return res.json({ personal: lista, total: r.data.total || 0, hayMas: offset + lista.length < (r.data.total || 0) });
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Registrar personal (fincas 0108): the team members who are not in Personal yet, owners only.
+  router.get('/:businessId/personal/candidatos', async (req, res) => {
+    try {
+      const r = await db(req, 'rpc/staff_candidates', { method: 'POST', body: { p_business_id: req.admin.farmId } });
+      if (!r.ok) return sendDbError(res, r);
+      return res.json({ equipo: Array.isArray(r.data) ? r.data : [] });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
