@@ -1142,3 +1142,34 @@ describe('personal candidates (fincas 0108)', () => {
     expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/staff_candidates$/);
   });
 });
+
+describe('finanzas pendientes (1 Dec 2026)', () => {
+  async function pedir(fetchImpl, ruta) {
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const r = await call(server, `/api/administracion/BIZ-002${ruta}`, { token: 't', method: 'GET' });
+    await new Promise(res => server.close(res));
+    return r;
+  }
+  test('the three lists come whole in one answer', async () => {
+    const fetchImpl = jest.fn(async (url, opts) => {
+      const tipo = JSON.parse(opts.body).p_kind;
+      return reply(200, { filas: [{ id: `${tipo}-1` }], total: 1 });
+    });
+    const r = await pedir(fetchImpl, '/finanzas/pendientes');
+    expect(r.body).toEqual({ compras: [{ id: 'compras-1' }], gastos: [{ id: 'gastos-1' }], adelantos: [{ id: 'adelantos-1' }] });
+    for (const [url, opts] of fetchImpl.mock.calls) {
+      expect(url).toMatch(/rpc\/finance_list_v9$/);
+      expect(JSON.parse(opts.body)).toMatchObject({ p_business_id: 'farm-rosal', p_offset: 0, p_limit: 500 });
+    }
+  });
+  test('an empty page ends the list even when total says more', async () => {
+    const fetchImpl = jest.fn(async () => reply(200, { filas: [], total: 44 }));
+    const r = await pedir(fetchImpl, '/finanzas/lista?tipo=gastos&offset=42&limit=20');
+    expect(r.body.hayMas).toBe(false);
+  });
+});

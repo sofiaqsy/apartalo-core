@@ -655,7 +655,26 @@ function createAdministracionRouter({
       if (!r.ok) return sendDbError(res, r);
       const total = (r.data && r.data.total) || 0;
       const filas = (r.data && r.data.filas) || [];
-      return res.json({ filas, total, hayMas: offset + filas.length < total });
+      // An empty page ends the list: some rows are counted in total but left out after (General Manager, 1 Dec 2026:
+      // "the first charge is really slow"; the app asked the same empty page up to 10 times).
+      return res.json({ filas, total, hayMas: filas.length > 0 && offset + filas.length < total });
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Finanzas → Pendientes in one answer (1 Dec 2026): compras, gastos and adelantos, each whole (what waits plus the
+  // last month, at most 500 rows), asked to the database at the same time. Before, the app asked each list 20 at a
+  // time, one page after another. Owners only, decided by the database.
+  router.get('/:businessId/finanzas/pendientes', async (req, res) => {
+    try {
+      const tipos = ['compras', 'gastos', 'adelantos'];
+      const rs = await Promise.all(tipos.map(tipo => db(req, 'rpc/finance_list_v9', { method: 'POST',
+        body: { p_business_id: req.admin.farmId, p_kind: tipo, p_offset: 0, p_limit: 500 } })));
+      for (const r of rs) if (!r.ok) return sendDbError(res, r);
+      const out = {};
+      tipos.forEach((tipo, i) => { out[tipo] = (rs[i].data && rs[i].data.filas) || []; });
+      return res.json(out);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
