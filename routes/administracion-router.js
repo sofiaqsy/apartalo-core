@@ -631,7 +631,7 @@ function createAdministracionRouter({
       if (!(await tieneArea(req, 'sourcing'))) return res.status(403).json({ error: 'Compras no es de tus áreas.' });
       const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
       const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-      const r = await db(req, 'rpc/purchases_page_v4', { method: 'POST', body: { p_business_id: req.admin.farmId, p_offset: offset, p_limit: limit } });
+      const r = await db(req, 'rpc/purchases_page_v5', { method: 'POST', body: { p_business_id: req.admin.farmId, p_offset: offset, p_limit: limit } }); // v5: the same list, fast (fincas 0110)
       if (!r.ok) return sendDbError(res, r);
       const total = (r.data && r.data.total) || 0;
       const filas = (r.data && r.data.filas) || [];

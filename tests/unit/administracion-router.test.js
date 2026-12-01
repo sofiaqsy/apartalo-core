@@ -483,7 +483,7 @@ describe('compras list and detail', () => {
     const { server, fetchImpl } = await servidor(['sourcing'], () => reply(200, { total: 3, filas: [{ id: 'DL-1' }, { id: 'DL-2' }] }));
     const r = await call(server, '/api/administracion/BIZ-002/compras?offset=0&limit=500', { token: 't', method: 'GET' });
     expect(r.body).toEqual({ compras: [{ id: 'DL-1' }, { id: 'DL-2' }], total: 3, hayMas: true });
-    const body = JSON.parse(fetchImpl.mock.calls.find(c => c[0].includes('purchases_page_v4'))[1].body);
+    const body = JSON.parse(fetchImpl.mock.calls.find(c => c[0].includes('purchases_page_v5'))[1].body);
     expect(body).toEqual({ p_business_id: 'farm-rosal', p_offset: 0, p_limit: 50 });
     await new Promise(res => server.close(res));
   });
