@@ -49,7 +49,7 @@ describe('administración router', () => {
   });
   test('only the allowed forms exist', async () => {
     expect((await call(server, '/api/administracion/BIZ-002/registrar/borrar', { token: 't' })).status).toBe(404);
-    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto'].sort());
+    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto', 'personal'].sort());
   });
   test('pagoVarias sends the list of compras to admin_pay_purchases', async () => {
     fetchImpl.mockResolvedValue(reply(200, { payment_id: 'PY-0042', paid_now: 10000 }));
@@ -358,7 +358,8 @@ describe('procesos', () => {
     : url.includes('sales_by_month') ? [{ month: '2026-11-01', orders: 3, total: 3088 }]
     : url.includes('farm_summary') ? { parcelas: { n: 1 } }
     : url.includes('logistics_summary') ? { por_despachar: 3 }
-    : url.includes('finance_summary') ? { compras: { n: 1 } } : { verde_kg: 760 };
+    : url.includes('finance_summary') ? { compras: { n: 1 } }
+    : url.includes('staff_page') ? (url.includes('nulo') ? null : { total: 2, personal: [] }) : { verde_kg: 760 };
   async function pedir(areas, token = 'person-token', ruta = '/procesos') {
     const fetchImpl = jest.fn(async url => reply(200, url.includes('my_areas_v2') ? areas.map(area => ({ area })) : resumenes(url)));
     const app = express(); app.use(express.json());
@@ -388,6 +389,11 @@ describe('procesos', () => {
     expect(Object.keys(r.body)).toEqual(['compras']);
     const urls = fetchImpl.mock.calls.map(c => c[0]).join(' ');
     for (const fn of ['farm_summary', 'production_summary', 'apartalo_sales_by_month', 'logistics_summary', 'finance_summary']) expect(urls).not.toContain(fn);
+  });
+  test('Personal (1 Dec 2026): owners get its card from staff_page; a People member who is not an owner gets none', async () => {
+    const { r, fetchImpl } = await pedir(['people'], 'person-token', '/procesos');
+    expect(r.body).toEqual({ personal: { total: 2, personal: [] } });
+    expect(fetchImpl.mock.calls.some(c => c[0].endsWith('rpc/staff_page'))).toBe(true);
   });
   test('?solo=compras asks only for the Compras summary', async () => {
     const { r, fetchImpl } = await pedir(['farm', 'sourcing', 'production', 'finance'], 'person-token', '/procesos?solo=compras');
@@ -1086,5 +1092,32 @@ describe('evidence', () => {
 
   test('Quitar evidencia archives it through the database', () => {
     expect(FORMS.quitarEvidencia.fn).toBe('admin_archive_evidence');
+  });
+});
+
+describe('personal list (fincas 0107)', () => {
+  async function pedir(data, ruta = '/personal?q=%20ana%20&offset=20&limit=99') {
+    const fetchImpl = jest.fn(async () => reply(200, data));
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const r = await call(server, `/api/administracion/BIZ-002${ruta}`, { token: 't', method: 'GET' });
+    await new Promise(res => server.close(res));
+    return { r, fetchImpl };
+  }
+  test('asks staff_page with the search, the page and at most 50', async () => {
+    const { r, fetchImpl } = await pedir({ total: 21, personal: [{ id: 'P-0050', nombre: 'Ana', dia: 5, sueldo: 1200 }] });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ personal: [{ id: 'P-0050', nombre: 'Ana', dia: 5, sueldo: 1200 }], total: 21, hayMas: false });
+    const [url, opts] = fetchImpl.mock.calls[0];
+    expect(url).toMatch(/rpc\/staff_page$/);
+    expect(JSON.parse(opts.body)).toEqual({ p_business_id: 'farm-rosal', p_q: 'ana', p_offset: 20, p_limit: 50 });
+  });
+  test('the database answers null to anyone but the owners -> 403', async () => {
+    const { r } = await pedir(null, '/personal');
+    expect(r.status).toBe(403);
   });
 });

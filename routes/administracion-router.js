@@ -183,6 +183,13 @@ const FORMS = Object.freeze({
     fn: 'admin_set_monthly_service_v2', // with the fixed amount (fincas 0090)
     fields: { proveedorId: 'p_party_id', nombre: 'p_name', dia: 'p_day', monto: 'p_amount', categoria: 'p_category' },
   },
+  // Registrar personal (General Manager, 1 Dec 2026; fincas 0107, owners only): a person with a monthly sueldo of
+  // category Personal; from its day each month it waits in Finanzas.
+  personal: {
+    fn: 'admin_register_staff',
+    fields: { nombre: 'p_name', monto: 'p_amount', dia: 'p_day', documento: 'p_dni_or_ruc', telefono: 'p_phone',
+      tipoCuenta: 'p_account_kind', numero: 'p_number', banco: 'p_bank', titular: 'p_holder' },
+  },
   quitarMensual: {
     fn: 'admin_stop_monthly_service',
     fields: { proveedorId: 'p_party_id' },
@@ -556,6 +563,8 @@ function createAdministracionRouter({
     { key: 'comercial', area: 'commercial', fn: 'apartalo_sales_by_month', wrap: data => ({ meses: data || [] }) },
     { key: 'logistica', area: 'fulfillment', fn: 'logistics_summary_v2' }, // the same (fincas 0106)
     { key: 'finanzas', area: 'finance', fn: 'finance_summary_v7' }, // money: the database answers only to owners
+    // Personal (1 Dec 2026, fincas 0107): staff with their monthly sueldo; null (no card) for anyone but the owners.
+    { key: 'personal', area: 'people', fn: 'staff_page' },
   ];
   router.get('/:businessId/procesos', async (req, res) => {
     try {
@@ -569,7 +578,11 @@ function createAdministracionRouter({
       const respuestas = await Promise.all(pedidos.map(p => db(req, `rpc/${p.fn}`, { method: 'POST', body })));
       for (const r of respuestas) if (!r.ok) return sendDbError(res, r);
       const out = {};
-      pedidos.forEach((p, i) => { out[p.key] = p.wrap ? p.wrap(respuestas[i].data) : respuestas[i].data; });
+      pedidos.forEach((p, i) => {
+        const data = respuestas[i].data;
+        if (data === null && p.key === 'personal') return; // only owners have the Personal card
+        out[p.key] = p.wrap ? p.wrap(data) : data;
+      });
       return res.json(out);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
@@ -581,6 +594,24 @@ function createAdministracionRouter({
     const mine = await db(req, 'rpc/my_areas_v2', { method: 'POST', body: { p_business_id: req.admin.farmId } });
     return mine.ok && (mine.data || []).some(a => a.area === area);
   }
+
+  // Personal list (1 Dec 2026, fincas 0107): owners only (the database answers null to anyone else), 20 at a time,
+  // ?q= searches by name.
+  router.get('/:businessId/personal', async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    try {
+      const r = await db(req, 'rpc/staff_page', { method: 'POST',
+        body: { p_business_id: req.admin.farmId, p_q: q || null, p_offset: offset, p_limit: limit } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven el personal.' });
+      const lista = Array.isArray(r.data.personal) ? r.data.personal : [];
+      return res.json({ personal: lista, total: r.data.total || 0, hayMas: offset + lista.length < (r.data.total || 0) });
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
 
   // Compras tab: purchases newest first, a page at a time (offset, limit at most 50); only for the Compras area.
   router.get('/:businessId/compras', async (req, res) => {
