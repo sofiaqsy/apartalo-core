@@ -741,6 +741,10 @@ function mapOrder(o, items = [], payments = []) {
     paymentMethod: o.payment_method || null,
     subtotal: (o.subtotal_cents || 0) / 100,
     costoEnvio: (o.shipping_cents || 0) / 100,
+    // The discount the web store applied (General Manager, 7 Dec 2026: "in el detalle del pedido add the info about the
+    // discount"); total = subtotal + envío - descuento.
+    descuento: (o.discount_cents || 0) / 100,
+    cupon: o.coupon_code || null,
     total: o.total_cents / 100,
     estado: fromStatus(o.status), _status: o.status,
     observaciones: (o.notes || '').replace(/^\[PRE-VENTA:[^\]]*\]\s*/, ''),
@@ -1335,7 +1339,7 @@ async function deleteAddress(addressId) {
 
 async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, grind }) {
   // Look up order by order_number
-  const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents,shipping_cents`;
+  const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents,shipping_cents,discount_cents`;
   const { data: orders } = await axios.get(url, { headers: headers() });
   const order = orders[0];
   if (!order) throw new Error(`Pedido no encontrado: ${orderNumber}`);
@@ -1365,7 +1369,8 @@ async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, 
   // Replace the updated item's value
   const newSubtotalCents = allItems.reduce((sum, i) =>
     sum + (i.id === item.id ? newLineTotalCents : i.line_total_cents), 0);
-  const newTotalCents = newSubtotalCents + (order.shipping_cents || 0);
+  // The discount stays (7 Dec 2026): before, a new quantity dropped it from the total. Never more than the products.
+  const newTotalCents = newSubtotalCents + (order.shipping_cents || 0) - Math.min(order.discount_cents || 0, newSubtotalCents);
   await patch('orders', { id: `eq.${order.id}` }, {
     subtotal_cents: newSubtotalCents,
     total_cents: newTotalCents,
@@ -1375,11 +1380,12 @@ async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, 
 
 async function updateOrderShipping(orderNumber, shippingCents) {
   const shipping = Math.round(shippingCents || 0);
-  const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents`;
+  const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents,discount_cents`;
   const { data: orders } = await axios.get(url, { headers: headers() });
   const order = orders[0];
   if (!order) throw new Error(`Pedido no encontrado: ${orderNumber}`);
-  const totalCents = (order.subtotal_cents || 0) + shipping;
+  // The discount stays (7 Dec 2026): before, a new delivery cost dropped it from the total.
+  const totalCents = (order.subtotal_cents || 0) + shipping - Math.min(order.discount_cents || 0, order.subtotal_cents || 0);
   const rows = await patch('orders', { id: `eq.${order.id}` }, { shipping_cents: shipping, total_cents: totalCents });
   return rows[0];
 }
