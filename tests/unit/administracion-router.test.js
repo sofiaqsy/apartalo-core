@@ -49,7 +49,7 @@ describe('administración router', () => {
   });
   test('only the allowed forms exist', async () => {
     expect((await call(server, '/api/administracion/BIZ-002/registrar/borrar', { token: 't' })).status).toBe(404);
-    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto', 'personal'].sort());
+    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto', 'personal', 'activo', 'bajaActivo', 'prestamo', 'pagoPrestamo', 'sinPrestamos', 'patrimonioInicial', 'retiroDueno'].sort());
   });
   test('pagoVarias sends the list of compras to admin_pay_purchases', async () => {
     fetchImpl.mockResolvedValue(reply(200, { payment_id: 'PY-0042', paid_now: 10000 }));
@@ -1204,5 +1204,38 @@ describe('salud de la empresa (fincas 0111)', () => {
   test('anyone but an owner gets 403 (the database answers null)', async () => {
     const { r } = await pedir(null, '/finanzas/salud');
     expect(r.status).toBe(403);
+  });
+});
+
+describe('salud: year and configuration (fincas 0111, 0112)', () => {
+  async function pedir(data, ruta, method = 'GET', body) {
+    const fetchImpl = jest.fn(async () => reply(200, data));
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const r = await call(server, `/api/administracion/BIZ-002${ruta}`, { token: 't', method, body });
+    await new Promise(res => server.close(res));
+    return { r, fetchImpl };
+  }
+  test('the year asks finance_health_year_v1; a bad year is refused; non-owners get 403', async () => {
+    const { r, fetchImpl } = await pedir({ anio: 2026 }, '/finanzas/salud/anio?anio=2026');
+    expect(r.body).toEqual({ anio: 2026 });
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_health_year_v1$/);
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ p_business_id: 'farm-rosal', p_year: 2026 });
+    expect((await pedir({}, '/finanzas/salud/anio?anio=26x')).r.status).toBe(400);
+    expect((await pedir(null, '/finanzas/salud/anio')).r.status).toBe(403);
+  });
+  test('the configuration comes from finance_setup_v1', async () => {
+    const { r, fetchImpl } = await pedir({ activos: [] }, '/finanzas/configuracion');
+    expect(r.body).toEqual({ activos: [] });
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_setup_v1$/);
+  });
+  test('Registrar activo sends its fields to admin_add_fixed_asset', () => {
+    expect(toParams(FORMS.activo, { nombre: 'Tostadora', tipo: 'machinery', fecha: '2025-12-01', costo: 12000, vida: 10 }, 'farm-rosal'))
+      .toEqual({ p_business_id: 'farm-rosal', p_name: 'Tostadora', p_kind: 'machinery', p_purchase_date: '2025-12-01', p_cost: 12000, p_life_years: 10 });
+    expect(FORMS.patrimonioInicial.fn).toBe('admin_set_opening_equity');
   });
 });

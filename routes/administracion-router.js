@@ -191,6 +191,36 @@ const FORMS = Object.freeze({
     fields: { perfilId: 'p_profile_id', monto: 'p_amount', dia: 'p_day', documento: 'p_dni_or_ruc', telefono: 'p_phone',
       tipoCuenta: 'p_account_kind', numero: 'p_number', banco: 'p_bank', titular: 'p_holder' },
   },
+  // Salud de la empresa → Configurar (11 Dec 2026, fincas 0112, owners only, decided by the database): the records
+  // the balance sheet needs. Assets are retired, never deleted; the latest opening equity counts.
+  activo: {
+    fn: 'admin_add_fixed_asset',
+    fields: { nombre: 'p_name', tipo: 'p_kind', fecha: 'p_purchase_date', costo: 'p_cost', vida: 'p_life_years', residual: 'p_residual', notas: 'p_notes' },
+  },
+  bajaActivo: {
+    fn: 'admin_retire_fixed_asset',
+    fields: { activoId: 'p_asset_id', fecha: 'p_date', motivo: 'p_reason' },
+  },
+  prestamo: {
+    fn: 'admin_add_loan',
+    fields: { prestamista: 'p_lender', monto: 'p_amount', fecha: 'p_start_date', tasa: 'p_annual_rate', meses: 'p_term_months', notas: 'p_notes' },
+  },
+  pagoPrestamo: {
+    fn: 'admin_add_loan_payment',
+    fields: { prestamoId: 'p_loan_id', fecha: 'p_date', capital: 'p_principal', interes: 'p_interest', notas: 'p_notes' },
+  },
+  sinPrestamos: {
+    fn: 'admin_set_no_loans',
+    fields: { valor: 'p_value' },
+  },
+  patrimonioInicial: {
+    fn: 'admin_set_opening_equity',
+    fields: { fecha: 'p_opening_date', capital: 'p_capital', resultados: 'p_retained', notas: 'p_notes' },
+  },
+  retiroDueno: {
+    fn: 'admin_add_owner_withdrawal',
+    fields: { fecha: 'p_date', monto: 'p_amount', dueno: 'p_owner', metodo: 'p_method', notas: 'p_notes' },
+  },
   quitarMensual: {
     fn: 'admin_stop_monthly_service',
     fields: { proveedorId: 'p_party_id' },
@@ -691,6 +721,34 @@ function createAdministracionRouter({
         body: { p_business_id: req.admin.farmId, p_month: mes ? `${mes}-01` : null } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
+      return res.json(r.data);
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // The year (11 Dec 2026: "the most important is the annual health"): ?anio=2026 (default this year), month by month
+  // and added up, with the year before and from when each kind of record exists. Owners only.
+  router.get('/:businessId/finanzas/salud/anio', async (req, res) => {
+    const anio = typeof req.query.anio === 'string' && req.query.anio ? Number(req.query.anio) : null;
+    if (anio !== null && !(Number.isInteger(anio) && anio >= 2000 && anio <= 2100)) return res.status(400).json({ error: 'Elige un año como 2026.' });
+    try {
+      const r = await db(req, 'rpc/finance_health_year_v1', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
+      return res.json(r.data);
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Salud → Configurar (fincas 0112): assets with their depreciation, loans with their balance, opening equity,
+  // contributions and withdrawals. Owners only.
+  router.get('/:businessId/finanzas/configuracion', async (req, res) => {
+    try {
+      const r = await db(req, 'rpc/finance_setup_v1', { method: 'POST', body: { p_business_id: req.admin.farmId } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños configuran las finanzas.' });
       return res.json(r.data);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });

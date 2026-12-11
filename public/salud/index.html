@@ -49,6 +49,30 @@
   .error { color: var(--red); margin-top: 16px; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 4px; }
+  .tabs button { border-radius: 999px; }
+  .tabs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .warn { background: #fff4df; color: #7a4b00; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+  table.meses { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 12px; overflow: hidden; }
+  table.meses th, table.meses td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+  table.meses th { color: var(--muted); font-weight: 500; border-top: 0; }
+  table.meses td:first-child, table.meses th:first-child { text-align: left; }
+  .bar { display: inline-block; height: 8px; background: #c9a27a; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
+  .scroll { overflow-x: auto; }
+  form.cfg { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 12px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
+  form.cfg label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  form.cfg input, form.cfg textarea { font: inherit; font-size: 15px; padding: 9px 10px; border: 1px solid #cfc6ba; border-radius: 8px; background: #fff; color: var(--ink); }
+  form.cfg .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  form.cfg .chips button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  form.cfg .full { grid-column: 1 / -1; }
+  form.cfg .msg { font-size: 13px; }
+  form.cfg .msg.bad { color: var(--red); } form.cfg .msg.good { color: var(--green); }
+  .save { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .item { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .item:first-child { border-top: 0; }
+  .item .n { font-size: 15px; } .item .e { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .item .v { font-weight: 600; text-align: right; }
+  .small { font-size: 13px; padding: 6px 10px; margin-top: 6px; }
   @media (max-width: 520px) {
     .month b { min-width: 0; } .tile .v { font-size: 19px; }
     .row { grid-template-columns: 12px minmax(0, 1fr); }
@@ -73,16 +97,21 @@
     <div class="top">
       <div>
         <h1>Salud de la empresa</h1>
-        <p class="sub">Indicadores que la app ya puede calcular (paso 1). Los demás dicen qué falta registrar.</p>
+        <p class="sub">El año, el mes y los datos que faltan registrar. Solo para los dueños.</p>
       </div>
       <div class="user"><div id="who"></div><button id="salir" type="button">Salir</button></div>
     </div>
-    <div class="month">
-      <button id="prev" type="button" aria-label="Mes anterior">&lsaquo;</button>
-      <b id="mes"></b>
-      <button id="next" type="button" aria-label="Mes siguiente">&rsaquo;</button>
+    <div class="tabs" role="tablist">
+      <button type="button" data-vista="anio" class="on">Año</button>
+      <button type="button" data-vista="mes">Mes</button>
+      <button type="button" data-vista="config">Configurar</button>
     </div>
-    <div class="legend"><span><i class="dot g"></i>bien</span><span><i class="dot o"></i>vigilar</span><span><i class="dot r"></i>atención</span><span><i class="dot"></i>sin dato</span><span>Toca una línea para ver cómo se calcula.</span></div>
+    <div class="month" id="nav">
+      <button id="prev" type="button" aria-label="Anterior">&lsaquo;</button>
+      <b id="mes"></b>
+      <button id="next" type="button" aria-label="Siguiente">&rsaquo;</button>
+    </div>
+    <div class="legend" id="leyenda"><span><i class="dot g"></i>bien</span><span><i class="dot o"></i>vigilar</span><span><i class="dot r"></i>atención</span><span><i class="dot"></i>sin dato</span><span>Toca una línea para ver cómo se calcula.</span></div>
     <p id="error" class="error"></p>
     <div id="content"></div>
   </section>
@@ -248,22 +277,260 @@
     ], 'Para abrir estos indicadores, Finanzas registra una vez: el costo por lote, los activos (con su valor y años de uso), los préstamos (o "sin préstamos") y el patrimonio inicial. Las luces son referencias iniciales para ajustar.'));
   }
 
-  function etiquetaMes() { $('mes').textContent = MESES[mes.m - 1] + ' ' + mes.y + (mes.y === actual.y && mes.m === actual.m ? ' · al ' + hoy.getDate() : ''); }
-  function cargar() {
-    etiquetaMes();
-    $('next').disabled = mes.y === actual.y && mes.m === actual.m;
-    $('error').textContent = '';
-    $('content').textContent = 'Cargando…';
-    auth.currentUser.getIdToken().then(function (token) {
-      var q = mes.y + '-' + String(mes.m).padStart(2, '0');
-      return fetch('/api/administracion/' + encodeURIComponent(business) + '/finanzas/salud?mes=' + q, { headers: { Authorization: 'Bearer ' + token } });
-    }).then(function (r) {
-      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No se pudo cargar.'); return j; });
-    }).then(pintar).catch(function (e) { $('content').textContent = ''; $('error').textContent = e.message; });
+  // ── Año (General Manager, 11 Dec 2026: "the most important is the annual health") ──────────────────────────
+  var anio = actual.y;
+  function fecha(iso) { if (!iso) return '—'; var p = String(iso).slice(0, 10).split('-'); return Number(p[2]) + ' ' + MESES[Number(p[1]) - 1].slice(0, 3) + ' ' + p[0]; }
+  function pintarAnio(d) {
+    var t = d.total || {}, a = d.anterior || {}, desde = d.datos_desde || {}, meses = d.meses || [];
+    var c = $('content'); c.textContent = '';
+    var hayAntes = (a.ventas || 0) + (a.entro || 0) + (a.salio || 0) > 0;
+    function vs(x, y) { return hayAntes ? cambio(x, y).replace('mes anterior', 'año anterior') : ''; }
+    var cinco = el('div', 'five');
+    cinco.append(
+      tile('Ventas del año', soles(t.ventas), num(t.pedidos) + ' pedidos' + (hayAntes ? ' · ' + vs(t.ventas, a.ventas) : '')),
+      tile('Compras de café', soles(t.compras), 'desde ' + fecha(desde.compras)),
+      tile('Gastos operativos', soles(t.gastos_operativos), 'desde ' + fecha(desde.gastos)),
+      tile('Flujo de caja operativo', soles(t.flujo_operativo), 'desde ' + fecha(desde.banco)),
+      tile('Efectivo en el banco', soles(d.efectivo), d.anio === actual.y ? 'hoy' : 'al cierre del año'));
+    c.append(el('h2', '', 'El año ' + d.anio), cinco);
+    var w = el('div', 'warn');
+    w.textContent = 'Desde cuándo hay datos en la app: ventas desde ' + fecha(desde.ventas) + ' · banco desde ' + fecha(desde.banco) +
+      ' · gastos desde ' + fecha(desde.gastos) + ' · compras desde ' + fecha(desde.compras) +
+      '. Los totales del año solo cuentan lo que ya está registrado; no compares ventas de todo el año con gastos de dos meses.';
+    c.append(w);
+    var luz = t.flujo_operativo >= 0 ? 'g' : 'o';
+    c.append(grupo('Resultado del año', [
+      { nombre: 'Ventas', valor: soles(t.ventas), vs: vs(t.ventas, a.ventas), explica: num(t.pedidos) + ' pedidos, sin anulados y con sus descuentos.',
+        formula: 'Suma de las ventas de cada mes del año.' },
+      { nombre: 'Compras de café', valor: soles(t.compras), explica: 'Café comprado en el año (registrado en la app).', formula: 'Suma de las compras con precio del año.' },
+      { nombre: 'Gastos operativos', valor: soles(t.gastos_operativos), explica: 'Gastos del año sin inversiones.', formula: 'Suma de los gastos registrados del año, sin los de inversión.' },
+      { nombre: 'Inversiones pagadas', valor: soles(t.inversiones), explica: 'Pagos de gastos marcados como inversión.', formula: 'Suma de los pagos de inversiones del año.' },
+      { nombre: 'Aportes de los dueños', valor: soles(t.aportes), explica: 'Dinero que pusieron los dueños en el año.', formula: 'Suma de los aportes de capital del año.' },
+      { nombre: 'Flujo de caja operativo', valor: soles(t.flujo_operativo), luz: luz, explica: 'Lo que generó la operación en el banco.',
+        formula: 'Entró − Salió + Inversiones pagadas − Aportes, sumado mes a mes.' },
+      { nombre: 'Flujo de caja libre', valor: soles(t.flujo_libre), luz: t.flujo_libre >= 0 ? 'g' : 'o', explica: 'Lo que queda después de invertir.',
+        formula: 'Flujo de caja operativo − Inversiones pagadas.' },
+      { nombre: 'Rendimiento de tueste', valor: t.rendimiento != null ? num(t.rendimiento, 1) + ' %' : '—',
+        luz: t.rendimiento == null ? '' : (t.rendimiento >= 80 ? 'g' : (t.rendimiento >= 75 ? 'o' : 'r')),
+        explica: num(t.kg_verde_tostado, 1) + ' kg verde → ' + num(t.kg_tostado, 1) + ' kg tostado en el año.', formula: 'Kg tostados ÷ kg verdes × 100.' },
+      { nombre: 'Utilidad neta, márgenes, ROA, ROE y valor de la empresa', falta: 'costo por lote (activos, préstamos y patrimonio: en Configurar)' }
+    ]));
+    // Month by month: the trend of the year.
+    c.append(el('h2', '', 'Mes a mes'));
+    var max = Math.max.apply(null, meses.map(function (m) { return Number(m.ventas) || 0; }).concat([1]));
+    var box = el('div', 'scroll'), tb = el('table', 'meses'), head = el('tr');
+    ['Mes', 'Ventas', 'Compras', 'Gastos', 'Entró', 'Salió'].forEach(function (h) { head.append(el('th', '', h)); });
+    tb.append(head);
+    meses.forEach(function (m) {
+      var tr = el('tr'), mm = Number(String(m.mes).slice(5, 7));
+      tr.append(el('td', '', MESES[mm - 1]));
+      var tdv = el('td'), bar = el('span', 'bar'); bar.style.width = Math.round(80 * (Number(m.ventas) || 0) / max) + 'px';
+      tdv.append(bar, document.createTextNode(soles(m.ventas)));
+      tr.append(tdv, el('td', '', soles(m.compras)), el('td', '', soles(m.gastos_operativos)), el('td', '', soles(m.entro)), el('td', '', soles(m.salio)));
+      tb.append(tr);
+    });
+    box.append(tb); c.append(box);
   }
 
-  $('prev').addEventListener('click', function () { mes.m--; if (mes.m < 1) { mes.m = 12; mes.y--; } cargar(); });
-  $('next').addEventListener('click', function () { mes.m++; if (mes.m > 12) { mes.m = 1; mes.y++; } cargar(); });
+  // ── Configurar: activos, préstamos y patrimonio inicial (fincas 0112) ────────────────────────────────────────
+  function token() { return auth.currentUser.getIdToken(); }
+  function api(ruta, opciones) {
+    return token().then(function (tk) {
+      var o = opciones || {}; o.headers = Object.assign({ Authorization: 'Bearer ' + tk }, o.body ? { 'Content-Type': 'application/json' } : {});
+      return fetch('/api/administracion/' + encodeURIComponent(business) + ruta, o);
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No se pudo.'); return j; }); });
+  }
+  function registrar(formulario, datos) {
+    datos.clientRef = formulario + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    return api('/registrar/' + formulario, { method: 'POST', body: JSON.stringify(datos) });
+  }
+  var TIPOS = { machinery: 'Maquinaria', vehicle: 'Vehículo', equipment: 'Equipo', building: 'Edificio', land: 'Terreno', other: 'Otro' };
+
+  // A small form: fields [{k, label, type, req, chips, help, full, hidden(values)}], button text, submit(values).
+  function formulario(campos, boton, enviar) {
+    var f = el('form', 'cfg'), valores = {}, inputs = {};
+    function visibles() { campos.forEach(function (c) { if (c.oculto && inputs[c.k]) inputs[c.k].parentNode.style.display = c.oculto(valores) ? 'none' : ''; }); }
+    campos.forEach(function (c) {
+      var lab = el('label', c.full ? 'full' : '');
+      lab.append(document.createTextNode(c.label + (c.req ? '' : ' (opcional)')));
+      if (c.chips) {
+        var ch = el('div', 'chips'); valores[c.k] = c.def;
+        Object.keys(c.chips).forEach(function (k) {
+          var b = el('button', k === c.def ? 'on' : '', c.chips[k]); b.type = 'button';
+          b.addEventListener('click', function () { valores[c.k] = k; ch.querySelectorAll('button').forEach(function (x) { x.className = ''; }); b.className = 'on'; visibles(); });
+          ch.append(b);
+        });
+        lab.append(ch); inputs[c.k] = ch;
+      } else {
+        var i = el(c.type === 'textarea' ? 'textarea' : 'input'); if (c.type !== 'textarea') i.type = c.type || 'text';
+        if (c.type === 'number') { i.step = 'any'; i.min = '0'; i.inputMode = 'decimal'; }
+        if (c.def !== undefined) i.value = c.def;
+        lab.append(i); inputs[c.k] = i;
+      }
+      if (c.help) lab.append(el('span', '', c.help));
+      f.append(lab);
+    });
+    var msg = el('div', 'msg full'), b = el('button', 'save', boton); b.type = 'submit';
+    var pie = el('div', 'full'); pie.append(msg, b); f.append(pie);
+    visibles();
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault(); msg.className = 'msg full'; msg.textContent = '';
+      var datos = {};
+      for (var n = 0; n < campos.length; n++) {
+        var c = campos[n]; if (c.oculto && c.oculto(valores)) continue;
+        var v = c.chips ? valores[c.k] : inputs[c.k].value.trim();
+        if (c.req && (v === '' || v == null)) { msg.className = 'msg bad full'; msg.textContent = 'Falta: ' + c.label + '.'; inputs[c.k].focus && inputs[c.k].focus(); return; }
+        if (v === '' || v == null) continue;
+        datos[c.k] = c.type === 'number' ? Number(String(v).replace(',', '.')) : v;
+      }
+      b.disabled = true;
+      enviar(datos).then(function () { msg.className = 'msg good full'; msg.textContent = 'Guardado ✓'; setTimeout(cargar, 600); })
+        .catch(function (e) { msg.className = 'msg bad full'; msg.textContent = e.message; })
+        .finally(function () { b.disabled = false; });
+    });
+    return f;
+  }
+  function hoyIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function item(nombre, detalle, valor, extra) {
+    var it = el('div', 'item'), l = el('div'), r = el('div');
+    l.append(el('div', 'n', nombre), el('div', 'e', detalle)); r.append(el('div', 'v', valor));
+    if (extra) r.append(extra);
+    it.append(l, r); return it;
+  }
+
+  function pintarConfig(d) {
+    var c = $('content'); c.textContent = '';
+    c.append(el('p', 'note', 'Se registran una vez. Con estos datos se calculan la depreciación, el saldo de los préstamos y el patrimonio. Nada se borra: un activo se da de baja.'));
+
+    // Activos
+    c.append(el('h2', '', 'Activos'));
+    var pa = el('div', 'panel'), activos = d.activos || [];
+    if (!activos.length) pa.append(el('p', 'note', 'Todavía no hay activos. Registra la tostadora, la despulpadora, vehículos, equipos, terreno o edificio.'));
+    activos.forEach(function (a) {
+      var det = (TIPOS[a.tipo] || a.tipo) + ' · comprado el ' + fecha(a.fecha) + ' · costo ' + soles(a.costo) +
+        (a.vida_anios ? ' · ' + num(a.vida_anios, 1) + ' años · se deprecia ' + soles(a.depreciacion_mensual) + ' al mes' : ' · no se deprecia') +
+        (a.estado === 'retired' ? ' · dado de baja' : '');
+      var baja = null;
+      if (a.estado !== 'retired') {
+        baja = el('button', 'small', 'Dar de baja'); baja.type = 'button';
+        baja.addEventListener('click', function () {
+          var motivo = prompt('¿Por qué se da de baja "' + a.nombre + '"? (vendido, malogrado…)');
+          if (motivo === null) return;
+          registrar('bajaActivo', { activoId: a.id, motivo: motivo }).then(cargar).catch(function (e) { alert(e.message); });
+        });
+      }
+      pa.append(item(a.nombre, det, 'Valor hoy ' + soles(a.valor_hoy), baja));
+    });
+    pa.append(formulario([
+      { k: 'nombre', label: 'Qué es', req: true, def: '' },
+      { k: 'tipo', label: 'Tipo', req: true, chips: TIPOS, def: 'machinery', full: true },
+      { k: 'fecha', label: 'Fecha de compra', type: 'date', req: true },
+      { k: 'costo', label: 'Costo (S/)', type: 'number', req: true },
+      { k: 'vida', label: 'Vida útil (años)', type: 'number', req: true, help: 'Por ejemplo: maquinaria 10, vehículo 5, equipo de cómputo 4.', oculto: function (v) { return v.tipo === 'land'; } },
+      { k: 'residual', label: 'Valor al final de su vida (S/)', type: 'number', help: 'Lo que valdría al terminar su vida útil; vacío = 0.', oculto: function (v) { return v.tipo === 'land'; } },
+      { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+    ], 'Registrar activo', function (x) { return registrar('activo', x); }));
+    c.append(pa);
+
+    // Préstamos
+    c.append(el('h2', '', 'Préstamos'));
+    var pp = el('div', 'panel'), prestamos = d.prestamos || [];
+    if (!prestamos.length) {
+      var txt = d.sin_prestamos === true ? 'Registrado: la empresa no tiene préstamos.' : 'Todavía no hay préstamos registrados.';
+      var linea = el('p', 'note', txt);
+      if (d.sin_prestamos !== true) {
+        var sin = el('button', 'small', 'La empresa no tiene préstamos'); sin.type = 'button';
+        sin.addEventListener('click', function () { registrar('sinPrestamos', { valor: true }).then(cargar).catch(function (e) { alert(e.message); }); });
+        linea.append(document.createTextNode(' '), sin);
+      }
+      pp.append(linea);
+    }
+    prestamos.forEach(function (l) {
+      var det = 'Desde ' + fecha(l.fecha) + ' · ' + soles(l.monto) + (l.tasa_anual != null ? ' · ' + num(l.tasa_anual, 2) + ' % al año' : '') +
+        (l.meses ? ' · ' + l.meses + ' meses' : '') + ' · intereses pagados ' + soles(l.intereses_pagados);
+      var pagar = el('button', 'small', 'Registrar pago'); pagar.type = 'button';
+      var it = item(l.prestamista + ' · ' + l.id, det, 'Saldo ' + soles(l.saldo), pagar);
+      pagar.addEventListener('click', function () {
+        if (it.nextSibling && it.nextSibling.tagName === 'FORM') { it.nextSibling.remove(); return; }
+        it.after(formulario([
+          { k: 'fecha', label: 'Fecha del pago', type: 'date', req: true, def: hoyIso() },
+          { k: 'capital', label: 'Capital (S/)', type: 'number', help: 'La parte que baja la deuda.' },
+          { k: 'interes', label: 'Interés (S/)', type: 'number', help: 'El costo del préstamo; es gasto financiero.' }
+        ], 'Guardar pago', function (x) { x.prestamoId = l.id; return registrar('pagoPrestamo', x); }));
+      });
+      pp.append(it);
+    });
+    pp.append(formulario([
+      { k: 'prestamista', label: 'Quién prestó (banco, caja, persona)', req: true },
+      { k: 'monto', label: 'Monto (S/)', type: 'number', req: true },
+      { k: 'fecha', label: 'Fecha del préstamo', type: 'date', req: true },
+      { k: 'tasa', label: 'Tasa anual (%)', type: 'number' },
+      { k: 'meses', label: 'Plazo (meses)', type: 'number' },
+      { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+    ], 'Registrar préstamo', function (x) { return registrar('prestamo', x); }));
+    c.append(pp);
+
+    // Patrimonio inicial, aportes y retiros
+    c.append(el('h2', '', 'Patrimonio inicial'));
+    var pe = el('div', 'panel'), e0 = d.patrimonio_inicial;
+    pe.append(el('p', 'note', e0
+      ? 'Registrado: al ' + fecha(e0.fecha) + ', capital ' + soles(e0.capital) + ' y resultados acumulados ' + soles(e0.resultados) + '. Si lo corriges, queda el último y el anterior se guarda como historial.'
+      : 'Todavía no está registrado. Es el patrimonio de la empresa en la fecha de inicio: el capital que pusieron los dueños y la ganancia acumulada hasta esa fecha. Tu contador puede darte estos números.'));
+    pe.append(formulario([
+      { k: 'fecha', label: 'Fecha de inicio', type: 'date', req: true, def: e0 ? String(e0.fecha).slice(0, 10) : actual.y + '-01-01' },
+      { k: 'capital', label: 'Capital (S/)', type: 'number', req: true, def: e0 ? e0.capital : '' },
+      { k: 'resultados', label: 'Resultados acumulados (S/)', type: 'number', help: 'Ganancia (o pérdida, con −) acumulada antes de esa fecha.', def: e0 ? e0.resultados : '' },
+      { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+    ], e0 ? 'Corregir patrimonio inicial' : 'Guardar patrimonio inicial', function (x) { return registrar('patrimonioInicial', x); }));
+    c.append(pe);
+
+    c.append(el('h2', '', 'Aportes y retiros de los dueños'));
+    var pr = el('div', 'panel');
+    (d.aportes || []).forEach(function (a) { pr.append(item('Aporte · ' + a.quien, fecha(a.fecha) + ' · ' + a.id, '+ ' + soles(a.monto))); });
+    (d.retiros || []).forEach(function (w) { pr.append(item('Retiro · ' + w.quien, fecha(w.fecha) + ' · ' + w.id, '− ' + soles(w.monto))); });
+    if (!(d.aportes || []).length && !(d.retiros || []).length) pr.append(el('p', 'note', 'Todavía no hay aportes ni retiros.'));
+    pr.append(el('p', 'note', 'Los aportes se registran en la app (Finca → Registrar inversión). Aquí se registran los retiros: dinero que un dueño saca de la empresa.'));
+    pr.append(formulario([
+      { k: 'fecha', label: 'Fecha', type: 'date', req: true, def: hoyIso() },
+      { k: 'monto', label: 'Monto (S/)', type: 'number', req: true },
+      { k: 'dueno', label: 'Qué dueño', req: true },
+      { k: 'metodo', label: 'Cómo', chips: { transfer: 'Transferencia', cash: 'Efectivo' }, def: 'transfer', req: true },
+      { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+    ], 'Registrar retiro', function (x) { return registrar('retiroDueno', x); }));
+    c.append(pr);
+  }
+
+  // ── Navigation ─────────────────────────────────────────────────────────────────────────────────────────────
+  var vista = 'anio';
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      vista = b.getAttribute('data-vista');
+      document.querySelectorAll('.tabs button').forEach(function (x) { x.className = x === b ? 'on' : ''; });
+      cargar();
+    });
+  });
+  function cargar() {
+    $('nav').style.display = vista === 'config' ? 'none' : '';
+    $('leyenda').style.display = vista === 'config' ? 'none' : '';
+    if (vista === 'anio') { $('mes').textContent = String(anio); $('next').disabled = anio >= actual.y; }
+    if (vista === 'mes') { $('mes').textContent = MESES[mes.m - 1] + ' ' + mes.y + (mes.y === actual.y && mes.m === actual.m ? ' · al ' + hoy.getDate() : ''); $('next').disabled = mes.y === actual.y && mes.m === actual.m; }
+    $('error').textContent = '';
+    $('content').textContent = 'Cargando…';
+    var ruta = vista === 'anio' ? '/finanzas/salud/anio?anio=' + anio
+      : vista === 'mes' ? '/finanzas/salud?mes=' + mes.y + '-' + String(mes.m).padStart(2, '0')
+      : '/finanzas/configuracion';
+    api(ruta).then(function (d) { (vista === 'anio' ? pintarAnio : vista === 'mes' ? pintar : pintarConfig)(d); })
+      .catch(function (e) { $('content').textContent = ''; $('error').textContent = e.message; });
+  }
+
+  $('prev').addEventListener('click', function () {
+    if (vista === 'anio') anio--; else { mes.m--; if (mes.m < 1) { mes.m = 12; mes.y--; } }
+    cargar();
+  });
+  $('next').addEventListener('click', function () {
+    if (vista === 'anio') anio++; else { mes.m++; if (mes.m > 12) { mes.m = 1; mes.y++; } }
+    cargar();
+  });
   $('salir').addEventListener('click', function () { auth.signOut(); });
   $('google').addEventListener('click', function () {
     $('loginError').textContent = '';
