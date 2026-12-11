@@ -185,6 +185,9 @@
   }
 
   // Below EBITDA (fincas 0112 assets and loans; rules in costo-lote.js).
+  var REGIMEN = { general: 'Régimen General', mype: 'MYPE Tributario', rer: 'RER', nrus: 'Nuevo RUS' };
+  var supuestos = null; // the owners' assumptions (Configurar), sent with Año and Mes
+  function aprox(x) { return x && x.aproximado ? ' Aproximado: se corrige en Configurar.' : ''; }
   function filasOperativa(k) {
     if (!k || k.utilidad_operativa == null) return [{ nombre: 'Depreciación y utilidad operativa', falta: 'costo del café de ese período' }];
     var filas = [
@@ -198,6 +201,17 @@
     filas.push({ nombre: 'Utilidad antes de impuestos', valor: soles(k.utilidad_antes_impuestos), luz: k.utilidad_antes_impuestos >= 0 ? 'g' : 'r',
       explica: 'La empresa no tiene préstamos: es igual a la utilidad operativa mientras no haya intereses.', formula: 'Utilidad operativa − Intereses.' },
       { nombre: 'Utilidad neta', falta: 'régimen tributario (para el impuesto a la renta)' });
+    if (k.utilidad_neta != null && supuestos) {
+      filas.pop();
+      var base = supuestos.regimen === 'rer' ? ' de las ventas' : (supuestos.regimen === 'nrus' ? '' : ' de la utilidad');
+      filas.push(
+        { nombre: 'Impuesto a la renta', valor: soles(k.impuesto_renta),
+          explica: (REGIMEN[supuestos.regimen] || supuestos.regimen) + (supuestos.regimen === 'nrus' ? ': cuota fija, no se calcula sobre la utilidad.' : ', ' + num(supuestos.tasa_renta, 2) + ' %' + base + '.') + aprox(supuestos),
+          formula: supuestos.regimen === 'rer' ? 'Ventas × tasa.' : 'Utilidad antes de impuestos × tasa (nada si hay pérdida).' },
+        { nombre: 'Utilidad neta', valor: soles(k.utilidad_neta), luz: k.utilidad_neta >= 0 ? 'g' : 'r',
+          explica: 'Lo que gana la empresa al final, después de todo. Margen neto ' + pct(k.margen_neto) + '.' + aprox(supuestos),
+          formula: 'Utilidad antes de impuestos − Impuesto a la renta.' });
+    }
     return filas;
   }
 
@@ -217,6 +231,7 @@
   }
 
   function pintar(d) {
+    supuestos = d.supuestos || null;
     var f = d.flujos || {}, a = d.anterior || {}, p = d.posicion || null, t = f.tueste || {}, ta = a.tueste || {};
     var k = d.costos || null, ka = d.costos_anterior || {};
     var esActual = mes.y === actual.y && mes.m === actual.m;
@@ -311,9 +326,7 @@
 
     c.append(grupo('Solvencia y valor de la empresa', [
       { nombre: 'Deuda', valor: 'Sin préstamos', luz: 'g', explica: 'Registrado en Configurar: la empresa no tiene préstamos.' },
-      { nombre: 'ROA', valor: 'en Año', explica: 'Se calcula con la utilidad del año: mira la pestaña Año.' },
-      { nombre: 'ROE y ROIC', falta: 'patrimonio inicial' },
-      { nombre: 'Valor de la empresa (EBITDA × múltiplo)', falta: 'el múltiplo que decidan los dueños' }
+      { nombre: 'ROA, ROE y valor de la empresa', valor: 'en Año', explica: 'Se calculan con la utilidad del año: mira la pestaña Año.' }
     ], 'Para abrir los que faltan: el patrimonio inicial (en Configurar), el régimen tributario y el múltiplo. Las luces son referencias iniciales para ajustar.'));
   }
 
@@ -323,6 +336,7 @@
   function pintarAnio(d) {
     var t = d.total || {}, a = d.anterior || {}, desde = d.datos_desde || {}, meses = d.meses || [];
     var k = d.costos || {}, km = d.costos_meses || [];
+    supuestos = d.supuestos || null;
     // The gastos are in the app only from a date: before it, EBITDA and the profits do not subtract them.
     var avisoGastos = desde.gastos && k.costos_desde && String(desde.gastos) > String(k.costos_desde)
       ? ' Ojo: los gastos están en la app desde el ' + fecha(desde.gastos) + '; antes de esa fecha no se restan, así que este número sale más alto de lo real.' : '';
@@ -374,7 +388,22 @@
         explica: 'Cuánto rinden los activos de la empresa: banco ' + soles((k.activos || {}).banco) + ' · café verde ' + soles((k.activos || {}).cafe_verde) +
           ' · camioneta y máquinas ' + soles((k.activos || {}).activos_fijos) + '. Sin lo que nos deben ni el café tostado.' + avisoGastos,
         formula: 'Utilidad antes de impuestos del año ÷ (banco + café verde + activos fijos hoy) × 100.' },
-      { nombre: 'ROE y valor de la empresa', falta: 'patrimonio inicial y el múltiplo que decidan los dueños' }
+      k.roa != null
+        ? { nombre: 'ROA', valor: pct(k.roa), luz: k.roa == null || avisoGastos ? '' : (k.roa >= 10 ? 'g' : (k.roa >= 0 ? 'o' : 'r')),
+            explica: 'Cuánto gana la empresa por cada S/ 100 de activos, después de impuestos.' + aprox(supuestos) + avisoGastos,
+            formula: 'Utilidad neta del año ÷ (banco + café verde + activos fijos hoy) × 100.' }
+        : { nombre: 'ROA', falta: 'régimen tributario (en Configurar)' },
+      k.roe != null
+        ? { nombre: 'ROE', valor: pct(k.roe), luz: k.roe == null || avisoGastos ? '' : (k.roe >= 15 ? 'g' : (k.roe >= 0 ? 'o' : 'r')),
+            explica: 'Cuánto ganan los dueños por cada S/ 100 que tienen en la empresa (patrimonio inicial ' + soles((d.patrimonio || {}).total) + ').' +
+              aprox(d.patrimonio) + aprox(supuestos) + avisoGastos,
+            formula: 'Utilidad neta del año ÷ (capital + resultados acumulados al inicio) × 100.' }
+        : { nombre: 'ROE', falta: 'patrimonio inicial (en Configurar)' },
+      k.valor_empresa != null
+        ? { nombre: 'Valor de la empresa', valor: soles(k.valor_empresa),
+            explica: 'Una referencia de cuánto vale la empresa: EBITDA del año × ' + num(supuestos.multiplo, 1) + ' veces.' + aprox(supuestos) + avisoGastos,
+            formula: 'EBITDA del año × múltiplo (en Configurar).' }
+        : { nombre: 'Valor de la empresa', falta: 'el múltiplo (en Configurar)' }
     ])));
     // Month by month: the trend of the year.
     c.append(el('h2', '', 'Mes a mes'));
@@ -531,6 +560,29 @@
     ], 'Registrar préstamo', function (x) { return registrar('prestamo', x); }));
     c.append(pp);
 
+    // Impuesto y valor de la empresa (fincas 0115): the latest save counts.
+    c.append(el('h2', '', 'Impuesto y valor de la empresa'));
+    var ps = el('div', 'panel'), su = d.supuestos;
+    ps.append(el('p', 'note', su
+      ? 'Registrado: ' + (REGIMEN[su.regimen] || su.regimen) + ', impuesto a la renta ' + num(su.tasa_renta, 2) + ' %' + (su.multiplo ? ', múltiplo ' + num(su.multiplo, 1) + ' veces el EBITDA' : '') +
+        (su.aproximado ? '. Son números aproximados: corrígelos cuando el contador los confirme.' : '.')
+      : 'Todavía no está registrado. Con esto se calculan el impuesto a la renta, la utilidad neta, el ROA, el ROE y el valor de la empresa.'));
+    ps.append(formulario([
+      { k: 'regimen', label: 'Régimen tributario', req: true, chips: REGIMEN, def: su ? su.regimen : 'mype', full: true,
+        help: 'Lo dice la ficha RUC en SUNAT o el contador. Villa Rica está en la Amazonía: puede tener una tasa menor (5 % o 10 %).' },
+      { k: 'tasa', label: 'Impuesto a la renta (%)', type: 'number', req: true, def: su ? su.tasa_renta : '',
+        help: 'General y MYPE: % de la utilidad. RER: % de las ventas. Nuevo RUS: 0 (paga cuota fija).' },
+      { k: 'multiplo', label: 'Múltiplo del EBITDA (veces)', type: 'number', def: su && su.multiplo ? su.multiplo : '',
+        help: 'Para el valor de la empresa. En negocios pequeños se usa entre 3 y 5 veces.' },
+      { k: 'aproximado', label: '¿Son números aproximados?', req: true, chips: { si: 'Sí, por confirmar', no: 'No, confirmados' }, def: su && !su.aproximado ? 'no' : 'si', full: true },
+      { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+    ], su ? 'Corregir impuesto y múltiplo' : 'Guardar impuesto y múltiplo', function (x) {
+      x.aproximado = x.aproximado !== 'no';
+      x.clientRef = 'supuestos-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      return api('/finanzas/supuestos', { method: 'POST', body: JSON.stringify(x) });
+    }));
+    c.append(ps);
+
     // Patrimonio inicial, aportes y retiros
     c.append(el('h2', '', 'Patrimonio inicial'));
     var pe = el('div', 'panel'), e0 = d.patrimonio_inicial;
@@ -541,8 +593,13 @@
       { k: 'fecha', label: 'Fecha de inicio', type: 'date', req: true, def: e0 ? String(e0.fecha).slice(0, 10) : actual.y + '-01-01' },
       { k: 'capital', label: 'Capital (S/)', type: 'number', req: true, def: e0 ? e0.capital : '' },
       { k: 'resultados', label: 'Resultados acumulados (S/)', type: 'number', help: 'Ganancia (o pérdida, con −) acumulada antes de esa fecha.', def: e0 ? e0.resultados : '' },
+      { k: 'aproximado', label: '¿Es aproximado?', req: true, chips: { si: 'Sí, por confirmar', no: 'No, confirmado' }, def: e0 && !/^aproximad/i.test(String(e0.notas || '')) ? 'no' : 'si', full: true },
       { k: 'notas', label: 'Notas', type: 'textarea', full: true }
-    ], e0 ? 'Corregir patrimonio inicial' : 'Guardar patrimonio inicial', function (x) { return registrar('patrimonioInicial', x); }));
+    ], e0 ? 'Corregir patrimonio inicial' : 'Guardar patrimonio inicial', function (x) {
+      var esAprox = x.aproximado !== 'no'; delete x.aproximado;
+      x.notas = (esAprox ? 'Aproximado. ' : '') + (x.notas || '');
+      return registrar('patrimonioInicial', x);
+    }));
     c.append(pe);
 
     c.append(el('h2', '', 'Aportes y retiros de los dueños'));

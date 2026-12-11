@@ -780,6 +780,35 @@ function createAdministracionRouter({
     }
   });
 
+  // Salud → Configurar → Impuesto y valor de la empresa (General Manager, 11 Dec 2026: "just approximately numbers,
+  // but enable a section to update all this data"): the tax regime, the income-tax rate and the EBITDA multiple. Each
+  // save is a new row and the latest counts. 'aproximado' marks numbers still to confirm.
+  const REGIMENES = ['general', 'mype', 'rer', 'nrus'];
+  router.post('/:businessId/finanzas/supuestos', async (req, res) => {
+    const { regimen, tasa, multiplo, aproximado, notas, clientRef } = req.body || {};
+    const t = Number(tasa), mu = multiplo === undefined || multiplo === null || multiplo === '' ? null : Number(multiplo);
+    if (!REGIMENES.includes(regimen)) return res.status(400).json({ error: 'Elige el régimen tributario.' });
+    if (!(t >= 0 && t <= 100)) return res.status(400).json({ error: 'Escribe la tasa del impuesto a la renta (0 a 100 %).' });
+    if (mu !== null && !(mu > 0 && mu <= 50)) return res.status(400).json({ error: 'Escribe un múltiplo entre 0 y 50.' });
+    if (!serviceKey()) return res.status(503).json({ error: 'Las finanzas no están configuradas en el servidor.' });
+    try {
+      if (!(await esDueno(req))) return res.status(403).json({ error: 'Solo los dueños configuran las finanzas.' });
+      const quien = await db(req, 'rpc/form_user', { method: 'POST', body: {} });
+      const fila = { business_id: req.admin.farmId, regimen, tasa_renta: Math.round(t * 100) / 100, multiplo: mu === null ? null : Math.round(mu * 100) / 100,
+        aproximado: aproximado !== false, notes: typeof notas === 'string' && notas.trim() ? notas.trim().slice(0, 500) : null,
+        client_ref: typeof clientRef === 'string' && clientRef ? clientRef.slice(0, 100) : null,
+        set_by: (quien.ok && typeof quien.data === 'string' && quien.data) || 'dueño' };
+      const ins = await fetchImpl(`${supabaseUrl()}/rest/v1/finance_assumptions?on_conflict=client_ref`, {
+        method: 'POST',
+        headers: { apikey: serviceKey(), Authorization: `Bearer ${serviceKey()}`, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
+        body: JSON.stringify(fila) });
+      if (!ins.ok) return res.status(400).json({ error: 'No se guardó: inténtalo de nuevo. No se duplicará.' });
+      return res.json({ regimen: fila.regimen, tasa_renta: fila.tasa_renta, multiplo: fila.multiplo, aproximado: fila.aproximado });
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
   // Salud → Café → Costo del café antes de la app: an owner sets the cost per kg of the green coffee that was in a lot
   // before the app. The latest one counts; nothing is replaced. clientRef keeps a repeated tap from saving twice.
   router.post('/:businessId/finanzas/cafe/costo-lote', async (req, res) => {
@@ -815,7 +844,17 @@ function createAdministracionRouter({
       const r = await db(req, 'rpc/finance_setup_v1', { method: 'POST', body: { p_business_id: req.admin.farmId } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños configuran las finanzas.' });
-      return res.json(r.data);
+      // The owners' assumptions (fincas 0115), read with the server key now that the owner is known.
+      let supuestos = null;
+      if (serviceKey()) {
+        try {
+          const h = { apikey: serviceKey(), Authorization: `Bearer ${serviceKey()}`, Accept: 'application/json' };
+          const q = await fetchImpl(`${supabaseUrl()}/rest/v1/finance_assumptions?business_id=eq.${req.admin.farmId}&select=regimen,tasa_renta,multiplo,aproximado,notes,set_at&order=set_at.desc,id.desc&limit=1`, { headers: h });
+          const filas = q.ok ? await q.json() : [];
+          supuestos = filas[0] || null;
+        } catch (_) { supuestos = null; }
+      }
+      return res.json({ ...r.data, supuestos });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }

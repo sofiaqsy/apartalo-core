@@ -1230,7 +1230,7 @@ describe('salud: year and configuration (fincas 0111, 0112)', () => {
   });
   test('the configuration comes from finance_setup_v1', async () => {
     const { r, fetchImpl } = await pedir({ activos: [] }, '/finanzas/configuracion');
-    expect(r.body).toEqual({ activos: [] });
+    expect(r.body).toEqual({ activos: [], supuestos: null }); // no server key in tests: no assumptions
     expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_setup_v1$/);
   });
   test('Registrar activo sends its fields to admin_add_fixed_asset', () => {
@@ -1244,6 +1244,12 @@ describe('salud: year and configuration (fincas 0111, 0112)', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/is_owner$/);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ business: 'farm-rosal' });
+  });
+  test('Impuesto y valor de la empresa refuses a bad regime or rate before reading anything', async () => {
+    expect((await pedir(true, '/finanzas/supuestos', 'POST', { regimen: 'otro', tasa: 10 })).r.status).toBe(400);
+    const { r, fetchImpl } = await pedir(true, '/finanzas/supuestos', 'POST', { regimen: 'mype', tasa: 120 });
+    expect(r.status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
   test('Costo del café antes de la app refuses a bad cost before reading anything', async () => {
     const { r, fetchImpl } = await pedir(true, '/finanzas/cafe/costo-lote', 'POST', { loteId: 'lot-7', costo: 0 });

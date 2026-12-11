@@ -154,3 +154,29 @@ describe('depreciation, operating profit and ROA (assets of fincas 0112)', () =>
     expect(r.costos.roa_antes_impuestos).toBe(-1.4);
   });
 });
+
+describe('impuesto a la renta, utilidad neta, ROE and the value of the company (fincas 0115)', () => {
+  test('the tax depends on the regime: profit × rate (nothing on a loss), sales × rate for RER, 0 for Nuevo RUS', () => {
+    expect(m.taxFor(1000, 5000, { regimen: 'mype', tasa_renta: 10 })).toBe(100);
+    expect(m.taxFor(-1000, 5000, { regimen: 'general', tasa_renta: 29.5 })).toBe(0);
+    expect(m.taxFor(1000, 5000, { regimen: 'rer', tasa_renta: 1.5 })).toBe(75);
+    expect(m.taxFor(1000, 5000, { regimen: 'nrus', tasa_renta: 0 })).toBe(0);
+    expect(m.taxFor(1000, 5000, null)).toBeNull();
+  });
+  test('the year: utilidad neta, ROA, ROE over the opening equity and EBITDA × multiple; the latest assumptions count', () => {
+    const calc = m.costCalculator(datos({ assumptions: [
+      { id: 1, regimen: 'general', tasa_renta: 29.5, multiplo: 3, aproximado: true, set_at: '2026-12-01' },
+      { id: 2, regimen: 'mype', tasa_renta: 10, multiplo: 4, aproximado: true, set_at: '2026-12-11' }],
+    equity: [{ id: 1, opening_date: '2026-01-01', capital: 1000, retained_earnings: 0, notes: 'Aproximado. x', set_at: '2026-12-11' }] }), { today: '2026-12-11' });
+    const r = m.healthYear({ anio: 2026, efectivo: 1000, meses: [{ mes: '2026-11-01', ventas: 500 }] }, calc);
+    expect(r.costos).toMatchObject({ utilidad_antes_impuestos: 80.7, impuesto_renta: 8.07, utilidad_neta: 72.63, roe: 7.3, valor_empresa: 322.8 });
+    expect(r.supuestos).toMatchObject({ regimen: 'mype', tasa_renta: 10, multiplo: 4, aproximado: true });
+    expect(r.patrimonio).toMatchObject({ total: 1000, aproximado: true });
+  });
+  test('without assumptions nothing is invented', () => {
+    const r = m.healthYear({ anio: 2026, efectivo: 1000, meses: [{ mes: '2026-11-01', ventas: 500 }] }, m.costCalculator(datos(), { today: '2026-12-11' }));
+    expect(r.costos.utilidad_neta).toBeUndefined();
+    expect(r.costos.valor_empresa).toBeUndefined();
+    expect(r.supuestos).toBeNull();
+  });
+});

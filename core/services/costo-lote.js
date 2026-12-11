@@ -215,7 +215,13 @@ function costCalculator(data, { today }) {
     return round(d.assets.filter((a) => a.status !== 'retired' && a.purchase_date <= date).reduce((s, a) => s + n0(a.cost) - assetDepreciation(a, date), 0));
   }
 
-  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today };
+  // The owners' assumptions (Configurar → Impuesto y valor de la empresa) and the opening equity: the latest counts.
+  const assumptions = latest(data.assumptions || []) || null;
+  const eq = (data.equity || []).slice().sort((a, b) => String(b.set_at).localeCompare(String(a.set_at)) || n0(b.id) - n0(a.id))[0] || null;
+  const equity = eq ? { fecha: eq.opening_date, capital: n0(eq.capital), resultados: n0(eq.retained_earnings),
+    total: round(n0(eq.capital) + n0(eq.retained_earnings)), aproximado: /^aproximad/i.test(String(eq.notes || '').trim()) } : null;
+
+  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today, assumptions, equity };
 }
 
 // Utilidad bruta, EBITDA and their margins over a month's sales (f = the month's flows with 'ventas').
@@ -232,19 +238,44 @@ function withMargins(f, c) {
     utilidad_antes_impuestos: round(uai) };
 }
 
+// Impuesto a la renta and utilidad neta, with the owners' assumptions (Configurar):
+//   General and MYPE Tributario: the rate over the profit before taxes (nothing when there is a loss);
+//   RER: the rate over the sales, profit or not;
+//   Nuevo RUS: a fixed monthly quota, not on the profit: no income tax is subtracted here.
+// The month's tax is a provision at the year's rate; the year's tax is over the year's profit.
+function taxFor(uai, ventas, a) {
+  if (!a || uai === null || uai === undefined) return null;
+  const rate = n0(a.tasa_renta) / 100;
+  if (a.regimen === 'nrus') return 0;
+  if (a.regimen === 'rer') return round(n0(ventas) * rate);
+  return round(Math.max(uai, 0) * rate);
+}
+function withNet(c, ventas, a) {
+  if (!c || c.utilidad_antes_impuestos === undefined || c.utilidad_antes_impuestos === null) return c;
+  const tax = taxFor(c.utilidad_antes_impuestos, ventas, a);
+  if (tax === null) return c;
+  const un = c.utilidad_antes_impuestos - tax, v = n0(ventas);
+  return { ...c, impuesto_renta: tax, utilidad_neta: round(un), margen_neto: v > 0 ? round(100 * un / v, 1) : null };
+}
+function assumptionsOut(calc) {
+  const a = calc.assumptions;
+  return { supuestos: a ? { regimen: a.regimen, tasa_renta: num(a.tasa_renta), multiplo: num(a.multiplo), aproximado: !!a.aproximado,
+    desde: a.set_at, notas: a.notes || null } : null, patrimonio: calc.equity };
+}
+
 // The month (Salud → Mes): the database's health of the month (finance_health_v1) with the costs added.
 function healthMonth(v1, calc) {
   const mes = String(v1.mes).slice(0, 10);
-  return { ...v1,
-    costos: withMargins(v1.flujos, calc.costsMonth(mes)),
-    costos_anterior: withMargins(v1.anterior, calc.costsMonth(prevMonthStart(mes))),
+  return { ...v1, ...assumptionsOut(calc),
+    costos: withNet(withMargins(v1.flujos, calc.costsMonth(mes)), v1.flujos && v1.flujos.ventas, calc.assumptions),
+    costos_anterior: withNet(withMargins(v1.anterior, calc.costsMonth(prevMonthStart(mes))), v1.anterior && v1.anterior.ventas, calc.assumptions),
     faltan: (v1.faltan || []).filter((x) => x !== 'costo por lote') };
 }
 
 // The year (Salud → Año): finance_health_year_v2 with each month's costs and the year added up. 'costos_desde' is the
 // first month with a cost of sales, so a total is never read as complete when it is not.
 function healthYear(v2, calc) {
-  const meses = (v2.meses || []).map((m) => withMargins(m, calc.costsMonth(String(m.mes).slice(0, 10))));
+  const meses = (v2.meses || []).map((m) => withNet(withMargins(m, calc.costsMonth(String(m.mes).slice(0, 10))), m.ventas, calc.assumptions));
   const pares = (v2.meses || []).map((m, i) => [m, meses[i]]);
   const con = pares.filter(([, c]) => c.costo_ventas !== null);
   const costo = con.length ? con.reduce((s, [, c]) => s + c.costo_ventas, 0) : null;
@@ -280,7 +311,17 @@ function healthYear(v2, calc) {
   total.activos = activos;
   total.roa_antes_impuestos = total.utilidad_antes_impuestos !== undefined && activos.total > 0
     ? round(100 * total.utilidad_antes_impuestos / activos.total, 1) : null;
-  return { ...v2, costos_meses: meses, costos: total };
+  // With the owners' assumptions: the year's tax, utilidad neta, ROA, ROE and the value of the company.
+  const a = calc.assumptions;
+  if (a && total.utilidad_antes_impuestos !== undefined) {
+    total.impuesto_renta = taxFor(total.utilidad_antes_impuestos, total.ventas_con_costo, a);
+    total.utilidad_neta = round(total.utilidad_antes_impuestos - total.impuesto_renta);
+    total.margen_neto = ventasCon > 0 ? round(100 * total.utilidad_neta / ventasCon, 1) : null;
+    total.roa = activos.total > 0 ? round(100 * total.utilidad_neta / activos.total, 1) : null;
+    if (calc.equity && calc.equity.total > 0) total.roe = round(100 * total.utilidad_neta / calc.equity.total, 1);
+  }
+  if (a && num(a.multiplo) && total.ebitda !== undefined) total.valor_empresa = round(total.ebitda * num(a.multiplo));
+  return { ...v2, ...assumptionsOut(calc), costos_meses: meses, costos: total };
 }
 
 // The Café tab: each green lot with its cost and value, the roasted cost per kg, each product's margin at its price,
@@ -326,6 +367,8 @@ const SOURCES = {
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
   assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
   loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,interest,status`,
+  assumptions: (f) => `finance_assumptions?business_id=eq.${f}&select=id,regimen,tasa_renta,multiplo,aproximado,notes,set_at`,
+  equity: (f) => `opening_equity?business_id=eq.${f}&select=id,opening_date,capital,retained_earnings,notes,set_at`,
 };
 async function loadData(farmId, { fetchImpl, url, key }) {
   const page = 1000;
@@ -348,4 +391,4 @@ async function loadData(farmId, { fetchImpl, url, key }) {
 
 const todayLima = (now = Date.now()) => new Date(now - LIMA_OFFSET_MS).toISOString().slice(0, 10);
 
-module.exports = { orderItemKg, expenseBucket, assetDepreciation, costCalculator, withMargins, healthMonth, healthYear, coffee, loadData, todayLima, limaDate };
+module.exports = { orderItemKg, expenseBucket, assetDepreciation, taxFor, assumptionsOut, costCalculator, withMargins, healthMonth, healthYear, coffee, loadData, todayLima, limaDate };
