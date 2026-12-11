@@ -130,3 +130,27 @@ describe('reading the data', () => {
     expect(m.todayLima(Date.parse('2026-12-11T04:00:00Z'))).toBe('2026-12-10');
   });
 });
+
+describe('depreciation, operating profit and ROA (assets of fincas 0112)', () => {
+  const camioneta = { id: 'AF-2', kind: 'vehicle', purchase_date: '2026-01-01', cost: 20000, useful_life_years: 5, residual_value: 0, status: 'active' };
+  const tostadora = { id: 'AF-1', kind: 'machinery', purchase_date: '2026-09-01', cost: 30000, useful_life_years: 5, residual_value: 5000, status: 'active' };
+  test('the same rule as Configurar: full months since the purchase; land does not depreciate; a retired asset stops', () => {
+    expect(m.assetDepreciation(camioneta, '2026-12-11')).toBe(3666.67);
+    expect(m.assetDepreciation(tostadora, '2026-12-11')).toBe(1250);
+    expect(m.assetDepreciation({ ...camioneta, kind: 'land' }, '2026-12-11')).toBe(0);
+    expect(m.assetDepreciation({ ...camioneta, retired_on: '2026-03-01' }, '2026-12-11')).toBe(666.67);
+    expect(m.assetDepreciation(camioneta, '2040-01-01')).toBe(20000);
+  });
+  test('a month carries its depreciation and loan interest; utilidad operativa = EBITDA − depreciación', () => {
+    const calc = m.costCalculator(datos({ assets: [camioneta], loanPayments: [{ payment_date: '2026-11-15', interest: 50, status: 'recorded' }] }), { today: '2026-12-11' });
+    const r = m.healthMonth({ mes: '2026-11-01', flujos: { ventas: 500 }, anterior: {}, faltan: [] }, calc);
+    expect(r.costos).toMatchObject({ depreciacion: 333.34, intereses: 50, ebitda: 80.7, utilidad_operativa: -252.64, utilidad_antes_impuestos: -302.64 });
+  });
+  test('the year adds them up and gives ROA before taxes over bank, green coffee and assets', () => {
+    const calc = m.costCalculator(datos({ assets: [camioneta] }), { today: '2026-12-11' });
+    const r = m.healthYear({ anio: 2026, efectivo: 1000, meses: [{ mes: '2026-11-01', ventas: 500 }] }, calc);
+    expect(r.costos.activos).toEqual({ banco: 1000, cafe_verde: 1292.4, activos_fijos: 16333.33, total: 18625.73 });
+    expect(r.costos.utilidad_operativa).toBe(-252.64); // months take 333.33 or 333.34, so the total is exact
+    expect(r.costos.roa_antes_impuestos).toBe(-1.4);
+  });
+});

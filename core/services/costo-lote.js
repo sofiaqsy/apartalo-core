@@ -48,6 +48,21 @@ function orderItemKg(item, product) {
   return 0;
 }
 
+// Depreciation of an asset until a date: the same rule as Salud → Configurar (fincas 0112): the cost minus its
+// residual value, spread over its years of use, for each full month from its purchase until the date (or until it
+// was retired). Land and assets without years of use do not depreciate.
+function fullMonths(from, to) {
+  const [fy, fm, fd] = from.split('-').map(Number), [ty, tm, td] = to.split('-').map(Number);
+  return (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
+}
+function assetDepreciation(a, until) {
+  const life = num(a.useful_life_years);
+  if (!life || a.kind === 'land' || until < a.purchase_date) return 0;
+  const end = a.retired_on && a.retired_on < until ? a.retired_on : until;
+  const base = n0(a.cost) - n0(a.residual_value);
+  return Math.min(base, round(base / (life * 12) * Math.max(fullMonths(a.purchase_date, end), 0)));
+}
+
 // Which bucket a gasto goes to: a sueldo by its person, any other gasto by its category; operativo when nothing says
 // otherwise. Only gastos of the coffee cost centre, and never an investment, can be coffee cost.
 function expenseBucket(e, buckets, roles) {
@@ -66,6 +81,7 @@ function costCalculator(data, { today }) {
     lots: data.lots || [], estimates: data.estimates || [], purchases: data.purchases || [], roasts: data.roasts || [],
     items: data.items || [], products: data.products || [], expenses: data.expenses || [], history: data.history || [],
     buckets: data.buckets || [], roles: data.roles || [], openingCosts: data.openingCosts || [],
+    assets: data.assets || [], loanPayments: (data.loanPayments || []).filter((x) => x.status !== 'cancelled'),
   };
   const roasts = d.roasts.filter((t) => n0(t.green_in_kg) > 0 && n0(t.roasted_out_kg) > 0)
     .map((t) => ({ ...t, day: limaDate(t.roasted_at) }));
@@ -182,10 +198,24 @@ function costCalculator(data, { today }) {
       costo_ventas: kgCon > 0 ? round(kg * cpk + (kg > 0 ? rt.empaque : 0)) : null,
       gastos_al_costo: round(alCosto),
       gastos_operativos_netos: round(gastos - alCosto),
+      ...belowEbitda(date),
     };
   }
 
-  return { monthRates, lotCosts, roastCosts, costsMonth };
+  // Below EBITDA for a month: the month's depreciation (the whole month, as Configurar counts it) and the interest of
+  // the loan payments made that month (gasto financiero).
+  function belowEbitda(date) {
+    const next = (() => { const x = new Date(`${monthStart(date)}T00:00:00Z`); x.setUTCMonth(x.getUTCMonth() + 1); return x.toISOString().slice(0, 10); })();
+    const dep = d.assets.reduce((s, a) => s + assetDepreciation(a, next) - assetDepreciation(a, monthStart(date)), 0);
+    const interest = d.loanPayments.filter((x) => between(x.payment_date, monthStart(date), monthEnd(date))).reduce((s, x) => s + n0(x.interest), 0);
+    return { depreciacion: round(dep), intereses: round(interest) };
+  }
+  // What the assets are worth on a date: each active asset's cost minus its depreciation.
+  function fixedAssetsValue(date) {
+    return round(d.assets.filter((a) => a.status !== 'retired' && a.purchase_date <= date).reduce((s, a) => s + n0(a.cost) - assetDepreciation(a, date), 0));
+  }
+
+  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today };
 }
 
 // Utilidad bruta, EBITDA and their margins over a month's sales (f = the month's flows with 'ventas').
@@ -193,8 +223,13 @@ function withMargins(f, c) {
   if (!c || c.costo_ventas === null) return c;
   const ventas = n0(f && f.ventas);
   const ub = ventas - c.costo_ventas, ebitda = ub - n0(c.gastos_operativos_netos);
+  // Utilidad operativa = EBITDA − depreciación; utilidad antes de impuestos = operativa − intereses. Utilidad neta
+  // waits for the tax regime (impuesto a la renta), so it is not calculated.
+  const uo = ebitda - n0(c.depreciacion), uai = uo - n0(c.intereses);
   return { ...c, utilidad_bruta: round(ub), margen_bruto: ventas > 0 ? round(100 * ub / ventas, 1) : null,
-    ebitda: round(ebitda), margen_ebitda: ventas > 0 ? round(100 * ebitda / ventas, 1) : null };
+    ebitda: round(ebitda), margen_ebitda: ventas > 0 ? round(100 * ebitda / ventas, 1) : null,
+    utilidad_operativa: round(uo), margen_operativo: ventas > 0 ? round(100 * uo / ventas, 1) : null,
+    utilidad_antes_impuestos: round(uai) };
 }
 
 // The month (Salud → Mes): the database's health of the month (finance_health_v1) with the costs added.
@@ -224,9 +259,27 @@ function healthYear(v2, calc) {
     meses_sin_costo: pares.filter(([m, c]) => c.costo_ventas === null && n0(m.ventas) > 0).length,
   };
   if (costo !== null) {
+    const suma = (k) => con.reduce((s, [, c]) => s + n0(c[k]), 0);
     total.utilidad_bruta = round(ventasCon - costo);
     total.margen_bruto = ventasCon > 0 ? round(100 * (ventasCon - costo) / ventasCon, 1) : null;
+    total.ebitda = round(suma('ebitda'));
+    total.margen_ebitda = ventasCon > 0 ? round(100 * suma('ebitda') / ventasCon, 1) : null;
+    total.depreciacion = round(suma('depreciacion'));
+    total.intereses = round(suma('intereses'));
+    total.utilidad_operativa = round(suma('utilidad_operativa'));
+    total.margen_operativo = ventasCon > 0 ? round(100 * suma('utilidad_operativa') / ventasCon, 1) : null;
+    total.utilidad_antes_impuestos = round(suma('utilidad_antes_impuestos'));
   }
+  // ROA before taxes: the year's profit before taxes ÷ what the company has today (bank + green coffee + assets).
+  // Without what customers owe us (known only for today in Mes) and without the roasted coffee in stock.
+  const anio = Number(v2.anio) || Number(String((v2.meses || [{}])[0].mes || '').slice(0, 4));
+  const corte = calc.today && String(anio) === calc.today.slice(0, 4) ? calc.today : `${anio}-12-31`;
+  const cafe = calc.lotCosts().reduce((s, l) => s + (l.cost_per_kg !== null ? l.current_kg * l.cost_per_kg : 0), 0);
+  const activos = { banco: num(v2.efectivo), cafe_verde: round(cafe), activos_fijos: calc.fixedAssetsValue(corte) };
+  activos.total = round(n0(activos.banco) + activos.cafe_verde + activos.activos_fijos);
+  total.activos = activos;
+  total.roa_antes_impuestos = total.utilidad_antes_impuestos !== undefined && activos.total > 0
+    ? round(100 * total.utilidad_antes_impuestos / activos.total, 1) : null;
   return { ...v2, costos_meses: meses, costos: total };
 }
 
@@ -271,6 +324,8 @@ const SOURCES = {
   buckets: (f) => `cost_category_buckets?business_id=eq.${f}&select=id,category,bucket,set_at`,
   roles: (f) => `staff_cost_roles?business_id=eq.${f}&select=id,party_id,bucket,set_at`,
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
+  assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
+  loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,interest,status`,
 };
 async function loadData(farmId, { fetchImpl, url, key }) {
   const page = 1000;
@@ -293,4 +348,4 @@ async function loadData(farmId, { fetchImpl, url, key }) {
 
 const todayLima = (now = Date.now()) => new Date(now - LIMA_OFFSET_MS).toISOString().slice(0, 10);
 
-module.exports = { orderItemKg, expenseBucket, costCalculator, withMargins, healthMonth, healthYear, coffee, loadData, todayLima, limaDate };
+module.exports = { orderItemKg, expenseBucket, assetDepreciation, costCalculator, withMargins, healthMonth, healthYear, coffee, loadData, todayLima, limaDate };

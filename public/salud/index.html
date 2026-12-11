@@ -184,6 +184,23 @@
         explica: 'De cada S/ 100 vendidos, cuánto deja la operación.', formula: 'EBITDA ÷ Ventas × 100.' }];
   }
 
+  // Below EBITDA (fincas 0112 assets and loans; rules in costo-lote.js).
+  function filasOperativa(k) {
+    if (!k || k.utilidad_operativa == null) return [{ nombre: 'Depreciación y utilidad operativa', falta: 'costo del café de ese período' }];
+    var filas = [
+      { nombre: 'Depreciación', valor: soles(k.depreciacion), explica: 'Lo que pierden de valor la camioneta y las máquinas en el período. No sale dinero del banco.',
+        formula: '(Costo − valor al final) ÷ (años de uso × 12), por cada mes; los activos se registran en Configurar.' },
+      { nombre: 'Utilidad operativa', valor: soles(k.utilidad_operativa), luz: k.utilidad_operativa >= 0 ? 'g' : 'r',
+        explica: 'Lo que deja la operación después de gastar el desgaste de los activos.', formula: 'EBITDA − Depreciación.' },
+      { nombre: 'Margen operativo', valor: pct(k.margen_operativo), luz: k.margen_operativo == null ? '' : (k.margen_operativo >= 10 ? 'g' : (k.margen_operativo >= 0 ? 'o' : 'r')),
+        explica: 'De cada S/ 100 vendidos, cuánto deja la operación.', formula: 'Utilidad operativa ÷ Ventas × 100.' }];
+    if (Number(k.intereses) > 0) filas.push({ nombre: 'Intereses', valor: soles(k.intereses), explica: 'Intereses pagados de los préstamos.', formula: 'Suma de los intereses de los pagos de préstamos.' });
+    filas.push({ nombre: 'Utilidad antes de impuestos', valor: soles(k.utilidad_antes_impuestos), luz: k.utilidad_antes_impuestos >= 0 ? 'g' : 'r',
+      explica: 'La empresa no tiene préstamos: es igual a la utilidad operativa mientras no haya intereses.', formula: 'Utilidad operativa − Intereses.' },
+      { nombre: 'Utilidad neta', falta: 'régimen tributario (para el impuesto a la renta)' });
+    return filas;
+  }
+
   function grupo(titulo, filas, nota) {
     var frag = document.createDocumentFragment();
     frag.append(el('h2', '', titulo));
@@ -227,7 +244,7 @@
         explica: 'Café comprado en el mes. No es el costo de ventas: ese café se vende después.',
         formula: 'Suma del total de las compras con precio del mes, sin anuladas.' }
     ].concat(filasCosto(k, f.ventas, function (x, key) { return cambio(x, ka[key]); }),
-      [{ nombre: 'Depreciación, utilidad operativa y utilidad neta', falta: 'activos y préstamos' }])));
+      filasOperativa(k))));
 
     c.append(grupo('Flujo de caja', [
       { nombre: 'Entró al banco', valor: soles(f.entro), vs: cambio(f.entro, a.entro), explica: 'Todo el dinero que entró a la cuenta BCP en el mes.',
@@ -293,10 +310,11 @@
     c.append(grupo('Eficiencia', ef));
 
     c.append(grupo('Solvencia y valor de la empresa', [
-      { nombre: 'Deuda / patrimonio, deuda / activos, cobertura de intereses', falta: 'activos, préstamos y patrimonio inicial' },
-      { nombre: 'ROA, ROE y ROIC', falta: 'activos, préstamos y patrimonio inicial' },
+      { nombre: 'Deuda', valor: 'Sin préstamos', luz: 'g', explica: 'Registrado en Configurar: la empresa no tiene préstamos.' },
+      { nombre: 'ROA', valor: 'en Año', explica: 'Se calcula con la utilidad del año: mira la pestaña Año.' },
+      { nombre: 'ROE y ROIC', falta: 'patrimonio inicial' },
       { nombre: 'Valor de la empresa (EBITDA × múltiplo)', falta: 'el múltiplo que decidan los dueños' }
-    ], 'Para abrir estos indicadores, Finanzas registra una vez: los activos (con su valor y años de uso), los préstamos (o "sin préstamos") y el patrimonio inicial. Las luces son referencias iniciales para ajustar.'));
+    ], 'Para abrir los que faltan: el patrimonio inicial (en Configurar), el régimen tributario y el múltiplo. Las luces son referencias iniciales para ajustar.'));
   }
 
   // ── Año (General Manager, 11 Dec 2026: "the most important is the annual health") ──────────────────────────
@@ -305,6 +323,9 @@
   function pintarAnio(d) {
     var t = d.total || {}, a = d.anterior || {}, desde = d.datos_desde || {}, meses = d.meses || [];
     var k = d.costos || {}, km = d.costos_meses || [];
+    // The gastos are in the app only from a date: before it, EBITDA and the profits do not subtract them.
+    var avisoGastos = desde.gastos && k.costos_desde && String(desde.gastos) > String(k.costos_desde)
+      ? ' Ojo: los gastos están en la app desde el ' + fecha(desde.gastos) + '; antes de esa fecha no se restan, así que este número sale más alto de lo real.' : '';
     var c = $('content'); c.textContent = '';
     var hayAntes = (a.ventas || 0) + (a.entro || 0) + (a.salio || 0) > 0;
     function vs(x, y) { return hayAntes ? cambio(x, y).replace('mes anterior', 'año anterior') : ''; }
@@ -345,8 +366,16 @@
         explica: 'Ventas de los meses con costo − su costo de ventas.', formula: 'Ventas (meses con costo) − Costo de ventas.' },
       { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: luzMargen(k.margen_bruto), explica: 'De cada S/ 100 vendidos, cuánto queda después del café.',
         formula: 'Utilidad bruta ÷ Ventas de los meses con costo × 100.' },
-      { nombre: 'Utilidad neta, ROA, ROE y valor de la empresa', falta: 'activos, préstamos y patrimonio (en Configurar)' }
-    ]));
+      { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null || avisoGastos ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
+        explica: 'Margen EBITDA ' + pct(k.margen_ebitda) + '. La ganancia de la operación antes de depreciación, intereses e impuestos.' + avisoGastos,
+        formula: 'Suma del EBITDA de cada mes con costo.' }
+    ].concat(filasOperativa(k), [
+      { nombre: 'ROA antes de impuestos', valor: pct(k.roa_antes_impuestos), luz: k.roa_antes_impuestos == null || avisoGastos ? '' : (k.roa_antes_impuestos >= 10 ? 'g' : (k.roa_antes_impuestos >= 0 ? 'o' : 'r')),
+        explica: 'Cuánto rinden los activos de la empresa: banco ' + soles((k.activos || {}).banco) + ' · café verde ' + soles((k.activos || {}).cafe_verde) +
+          ' · camioneta y máquinas ' + soles((k.activos || {}).activos_fijos) + '. Sin lo que nos deben ni el café tostado.' + avisoGastos,
+        formula: 'Utilidad antes de impuestos del año ÷ (banco + café verde + activos fijos hoy) × 100.' },
+      { nombre: 'ROE y valor de la empresa', falta: 'patrimonio inicial y el múltiplo que decidan los dueños' }
+    ])));
     // Month by month: the trend of the year.
     c.append(el('h2', '', 'Mes a mes'));
     var max = Math.max.apply(null, meses.map(function (m) { return Number(m.ventas) || 0; }).concat([1]));
