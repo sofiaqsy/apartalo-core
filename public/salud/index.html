@@ -104,6 +104,7 @@
     <div class="tabs" role="tablist">
       <button type="button" data-vista="anio" class="on">Año</button>
       <button type="button" data-vista="mes">Mes</button>
+      <button type="button" data-vista="cafe">Café</button>
       <button type="button" data-vista="config">Configurar</button>
     </div>
     <div class="month" id="nav">
@@ -162,6 +163,27 @@
     if (o.formula) { r.style.cursor = 'pointer'; r.addEventListener('click', function () { r.classList.toggle('open'); }); }
     return r;
   }
+  function pct(v) { return (v === null || v === undefined) ? '—' : num(v, 1) + ' %'; }
+  function luzMargen(v) { return v == null ? '' : (v >= 30 ? 'g' : (v >= 15 ? 'o' : 'r')); }
+  // Cost of sales lines (fincas 0114): the same for the month and the year.
+  function filasCosto(k, ventas, anteriorTxt) {
+    if (!k || k.costo_ventas == null) return [{ nombre: 'Costo de ventas, utilidad bruta y EBITDA', falta: 'costo del café de ese mes' }];
+    var est = k.costo_estimado ? ' Estimado: ese mes no hubo tuestes registrados; se usa el precio del pergamino de los 90 días antes.' : '';
+    return [
+      { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), vs: anteriorTxt ? anteriorTxt(k.costo_ventas, 'costo_ventas') : '',
+        explica: num(k.kg_vendidos, 1) + ' kg vendidos' + (k.costo_kg_tostado != null ? ' a ' + soles(k.costo_kg_tostado) + ' por kg tostado' : '') + ', más el empaque.' + est,
+        formula: 'Kg vendidos × costo por kg del café tostado en ese mes y el anterior (verde del lote + gas, luz y sueldo del tostador) + gastos de empaque del mes.' },
+      { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta >= 0 ? 'g' : 'r',
+        explica: 'Lo que queda de las ventas después de pagar el café vendido.', formula: 'Ventas − Costo de ventas.' },
+      { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: luzMargen(k.margen_bruto),
+        explica: 'De cada S/ 100 vendidos, cuánto queda después del café.', formula: 'Utilidad bruta ÷ Ventas × 100.' },
+      { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
+        explica: 'La ganancia de la operación antes de depreciación, intereses e impuestos. Los gastos ya contados en el costo del café no se cuentan dos veces.',
+        formula: 'Utilidad bruta − (Gastos operativos − gastos que van al costo: transporte y combustible de compras, gas, luz, sueldo del tostador y empaque).' },
+      { nombre: 'Margen EBITDA', valor: pct(k.margen_ebitda), luz: k.margen_ebitda == null ? '' : (k.margen_ebitda >= 15 ? 'g' : (k.margen_ebitda >= 5 ? 'o' : 'r')),
+        explica: 'De cada S/ 100 vendidos, cuánto deja la operación.', formula: 'EBITDA ÷ Ventas × 100.' }];
+  }
+
   function grupo(titulo, filas, nota) {
     var frag = document.createDocumentFragment();
     frag.append(el('h2', '', titulo));
@@ -179,6 +201,7 @@
 
   function pintar(d) {
     var f = d.flujos || {}, a = d.anterior || {}, p = d.posicion || null, t = f.tueste || {}, ta = a.tueste || {};
+    var k = d.costos || null, ka = d.costos_anterior || {};
     var esActual = mes.y === actual.y && mes.m === actual.m;
     enCurso = esActual;
     mesAnterior = MESES[(mes.m + 10) % 12];
@@ -186,8 +209,8 @@
     var cinco = el('div', 'five');
     cinco.append(
       tile('Ventas', soles(f.ventas), cambio(f.ventas, a.ventas)),
-      tile('Margen bruto', '—', 'Falta el costo por lote'),
-      tile('Utilidad neta', '—', 'Falta costo por lote, activos y préstamos'),
+      tile('Margen bruto', k && k.margen_bruto != null ? pct(k.margen_bruto) : '—', k && k.margen_bruto != null ? 'utilidad bruta ' + soles(k.utilidad_bruta) + (k.costo_estimado ? ' · estimado' : '') : 'Falta el costo del café de ese mes'),
+      tile('EBITDA', k && k.ebitda != null ? soles(k.ebitda) : '—', k && k.margen_ebitda != null ? 'margen ' + pct(k.margen_ebitda) : 'Falta el costo del café de ese mes'),
       tile('Flujo de caja operativo', soles(f.flujo_operativo), cambio(f.flujo_operativo, a.flujo_operativo)),
       tile('Capital de trabajo', '—', 'Falta el valor del inventario'));
     c.append(el('h2', '', 'Los cinco números del mes'), cinco);
@@ -202,10 +225,9 @@
         formula: 'Suma de los gastos del mes (no anulados, sin los marcados como inversión).' },
       { nombre: 'Compras de café', valor: soles(f.compras), vs: cambio(f.compras, a.compras),
         explica: 'Café comprado en el mes. No es el costo de ventas: ese café se vende después.',
-        formula: 'Suma del total de las compras con precio del mes, sin anuladas.' },
-      { nombre: 'Costo de ventas, utilidad bruta, EBITDA y márgenes', falta: 'costo por lote' },
-      { nombre: 'Depreciación, utilidad operativa y utilidad neta', falta: 'activos y préstamos' }
-    ]));
+        formula: 'Suma del total de las compras con precio del mes, sin anuladas.' }
+    ].concat(filasCosto(k, f.ventas, function (x, key) { return cambio(x, ka[key]); }),
+      [{ nombre: 'Depreciación, utilidad operativa y utilidad neta', falta: 'activos y préstamos' }])));
 
     c.append(grupo('Flujo de caja', [
       { nombre: 'Entró al banco', valor: soles(f.entro), vs: cambio(f.entro, a.entro), explica: 'Todo el dinero que entró a la cuenta BCP en el mes.',
@@ -273,8 +295,8 @@
     c.append(grupo('Solvencia y valor de la empresa', [
       { nombre: 'Deuda / patrimonio, deuda / activos, cobertura de intereses', falta: 'activos, préstamos y patrimonio inicial' },
       { nombre: 'ROA, ROE y ROIC', falta: 'activos, préstamos y patrimonio inicial' },
-      { nombre: 'Valor de la empresa (EBITDA × múltiplo)', falta: 'costo por lote y el múltiplo que decidan los dueños' }
-    ], 'Para abrir estos indicadores, Finanzas registra una vez: el costo por lote, los activos (con su valor y años de uso), los préstamos (o "sin préstamos") y el patrimonio inicial. Las luces son referencias iniciales para ajustar.'));
+      { nombre: 'Valor de la empresa (EBITDA × múltiplo)', falta: 'el múltiplo que decidan los dueños' }
+    ], 'Para abrir estos indicadores, Finanzas registra una vez: los activos (con su valor y años de uso), los préstamos (o "sin préstamos") y el patrimonio inicial. Las luces son referencias iniciales para ajustar.'));
   }
 
   // ── Año (General Manager, 11 Dec 2026: "the most important is the annual health") ──────────────────────────
@@ -282,13 +304,14 @@
   function fecha(iso) { if (!iso) return '—'; var p = String(iso).slice(0, 10).split('-'); return Number(p[2]) + ' ' + MESES[Number(p[1]) - 1].slice(0, 3) + ' ' + p[0]; }
   function pintarAnio(d) {
     var t = d.total || {}, a = d.anterior || {}, desde = d.datos_desde || {}, meses = d.meses || [];
+    var k = d.costos || {}, km = d.costos_meses || [];
     var c = $('content'); c.textContent = '';
     var hayAntes = (a.ventas || 0) + (a.entro || 0) + (a.salio || 0) > 0;
     function vs(x, y) { return hayAntes ? cambio(x, y).replace('mes anterior', 'año anterior') : ''; }
     var cinco = el('div', 'five');
     cinco.append(
       tile('Ventas del año', soles(t.ventas), num(t.pedidos) + ' pedidos' + (hayAntes ? ' · ' + vs(t.ventas, a.ventas) : '')),
-      tile('Compras de café', soles(t.compras), 'desde ' + fecha(desde.compras)),
+      tile('Margen bruto', pct(k.margen_bruto), k.costos_desde ? 'desde ' + fecha(k.costos_desde) : 'falta el costo del café'),
       tile('Gastos operativos', soles(t.gastos_operativos), 'desde ' + fecha(desde.gastos)),
       tile('Flujo de caja operativo', soles(t.flujo_operativo), 'desde ' + fecha(desde.banco)),
       tile('Efectivo en el banco', soles(d.efectivo), d.anio === actual.y ? 'hoy' : 'al cierre del año'));
@@ -313,20 +336,29 @@
       { nombre: 'Rendimiento de tueste', valor: t.rendimiento != null ? num(t.rendimiento, 1) + ' %' : '—',
         luz: t.rendimiento == null ? '' : (t.rendimiento >= 80 ? 'g' : (t.rendimiento >= 75 ? 'o' : 'r')),
         explica: num(t.kg_verde_tostado, 1) + ' kg verde → ' + num(t.kg_tostado, 1) + ' kg tostado en el año.', formula: 'Kg tostados ÷ kg verdes × 100.' },
-      { nombre: 'Utilidad neta, márgenes, ROA, ROE y valor de la empresa', falta: 'costo por lote (activos, préstamos y patrimonio: en Configurar)' }
+      { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), explica: num(k.kg_vendidos, 1) + ' kg vendidos en el año' +
+          (k.meses_sin_costo ? '; ' + k.meses_sin_costo + ' mes(es) con ventas no tienen costo y no se cuentan en el margen.' : '.') +
+          (function () { var e = km.map(function (x, i) { return x.costo_estimado ? MESES[Number(String((meses[i] || {}).mes).slice(5, 7)) - 1] : null; }).filter(Boolean);
+            return e.length ? ' Estimados (sin tuestes registrados): ' + e.join(', ') + '.' : ''; })(),
+        formula: 'Suma del costo de ventas de cada mes (kg vendidos × costo por kg tostado de ese tiempo + empaque).' },
+      { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta == null ? '' : (k.utilidad_bruta >= 0 ? 'g' : 'r'),
+        explica: 'Ventas de los meses con costo − su costo de ventas.', formula: 'Ventas (meses con costo) − Costo de ventas.' },
+      { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: luzMargen(k.margen_bruto), explica: 'De cada S/ 100 vendidos, cuánto queda después del café.',
+        formula: 'Utilidad bruta ÷ Ventas de los meses con costo × 100.' },
+      { nombre: 'Utilidad neta, ROA, ROE y valor de la empresa', falta: 'activos, préstamos y patrimonio (en Configurar)' }
     ]));
     // Month by month: the trend of the year.
     c.append(el('h2', '', 'Mes a mes'));
     var max = Math.max.apply(null, meses.map(function (m) { return Number(m.ventas) || 0; }).concat([1]));
     var box = el('div', 'scroll'), tb = el('table', 'meses'), head = el('tr');
-    ['Mes', 'Ventas', 'Compras', 'Gastos', 'Entró', 'Salió'].forEach(function (h) { head.append(el('th', '', h)); });
+    ['Mes', 'Ventas', 'Costo de ventas', 'Margen bruto', 'Compras', 'Gastos', 'Entró', 'Salió'].forEach(function (h) { head.append(el('th', '', h)); });
     tb.append(head);
-    meses.forEach(function (m) {
-      var tr = el('tr'), mm = Number(String(m.mes).slice(5, 7));
+    meses.forEach(function (m, i) {
+      var tr = el('tr'), mm = Number(String(m.mes).slice(5, 7)), km1 = km[i] || {};
       tr.append(el('td', '', MESES[mm - 1]));
       var tdv = el('td'), bar = el('span', 'bar'); bar.style.width = Math.round(80 * (Number(m.ventas) || 0) / max) + 'px';
       tdv.append(bar, document.createTextNode(soles(m.ventas)));
-      tr.append(tdv, el('td', '', soles(m.compras)), el('td', '', soles(m.gastos_operativos)), el('td', '', soles(m.entro)), el('td', '', soles(m.salio)));
+      tr.append(tdv, el('td', '', soles(km1.costo_ventas) + (km1.costo_estimado ? ' (est.)' : '')), el('td', '', pct(km1.margen_bruto)), el('td', '', soles(m.compras)), el('td', '', soles(m.gastos_operativos)), el('td', '', soles(m.entro)), el('td', '', soles(m.salio)));
       tb.append(tr);
     });
     box.append(tb); c.append(box);
@@ -500,6 +532,65 @@
     c.append(pr);
   }
 
+  // ── Café: costo por lote (fincas 0114) ─────────────────────────────────────────────────────────────────────
+  var FUENTE = { 'dueños': 'puesto por los dueños', 'lote': 'del lote', 'hoja de compras': 'de la hoja de compras' };
+  function pintarCafe(d) {
+    var c = $('content'); c.textContent = '';
+    var lotes = d.lotes || [], abiertos = lotes.filter(function (l) { return Number(l.kg) > 0; });
+    var valor = abiertos.reduce(function (s, l) { return s + (Number(l.valor) || 0); }, 0);
+    c.append(el('p', 'note', 'El costo de cada lote de café verde: el café que ya estaba antes de la app (al precio de la hoja de compras o el que pongan los dueños) más cada compra de la app con su parte del transporte y combustible. El café tostado suma el gas, la luz y el sueldo del tostador.'));
+
+    c.append(el('h2', '', 'Café verde en almacén'));
+    var pv = el('div', 'panel');
+    pv.append(item('Valor del café verde', num(abiertos.reduce(function (s, l) { return s + Number(l.kg); }, 0), 1) + ' kg en ' + abiertos.length + ' lotes', soles(valor)));
+    abiertos.forEach(function (l) {
+      var det = num(l.kg, 1) + ' kg · ' + (l.costo_kg != null ? soles(l.costo_kg) + ' por kg' : 'sin costo') +
+        (Number(l.kg_antes) > 0 ? ' · ' + num(l.kg_antes, 1) + ' kg de antes de la app a ' + soles(l.costo_antes) + ' (' + (FUENTE[l.fuente_antes] || 'sin precio') + ')' : '') +
+        (Number(l.kg_sin_precio) > 0 ? ' · ' + num(l.kg_sin_precio, 1) + ' kg de compras sin precio, fuera del promedio' : '');
+      pv.append(item(l.lote, det, soles(l.valor)));
+    });
+    if (!abiertos.length) pv.append(el('p', 'note', 'No hay café verde en almacén.'));
+    c.append(pv);
+
+    c.append(el('h2', '', 'Costo del café tostado por lote'));
+    var pt = el('div', 'panel'), tostados = lotes.filter(function (l) { return l.costo_kg_tostado != null; });
+    tostados.forEach(function (l) {
+      pt.append(item(l.lote, num(l.kg_tostado, 1) + ' kg tostados · verde a ' + soles(l.costo_kg) + ' por kg', soles(l.costo_kg_tostado) + ' por kg'));
+    });
+    if (!tostados.length) pt.append(el('p', 'note', 'Todavía no hay tuestes con costo.'));
+    c.append(pt);
+
+    c.append(el('h2', '', 'Margen por producto'));
+    var pp = el('div', 'panel');
+    (d.productos || []).forEach(function (p) {
+      var det = 'Precio ' + soles(p.precio) + ' · ' + num(p.kg, 3) + ' kg · ' + (p.costo != null ? 'costo ' + soles(p.costo) + ' (lote ' + p.lote + ')' : 'sin costo: el producto no tiene lote tostado');
+      pp.append(item(p.producto, det, p.margen != null ? 'Margen ' + pct(p.margen) : '—'));
+    });
+    if (!(d.productos || []).length) pp.append(el('p', 'note', 'No hay productos activos por peso.'));
+    c.append(pp);
+    c.append(el('p', 'note', 'Margen del producto = (precio − costo del café tostado de su lote) ÷ precio. No incluye el empaque ni la venta.'));
+
+    var h = d.historial || {};
+    c.append(el('h2', '', 'Compras antes de la app'));
+    var ph = el('div', 'panel');
+    ph.append(item('Hoja de compras', h.compras ? num(h.compras) + ' compras del ' + fecha(h.desde) + ' al ' + fecha(h.hasta) + ' · pergamino ' + num(h.kg_pergamino, 1) + ' kg · cerezo ' + num(h.kg_cerezo, 1) + ' kg' + (h.sin_precio ? ' · ' + h.sin_precio + ' sin precio' : '') : 'Todavía no se cargó.', ''));
+    c.append(ph);
+
+    c.append(el('h2', '', 'Costo del café antes de la app'));
+    var pc = el('div', 'panel'), conAntes = lotes.filter(function (l) { return Number(l.kg_antes) > 0; });
+    pc.append(el('p', 'note', 'Si sabes cuánto costó el kg de café verde que ya estaba en un lote antes de la app, ponlo aquí. Reemplaza el precio de la hoja; queda el último.'));
+    if (!conAntes.length) pc.append(el('p', 'note', 'Ningún lote tiene café de antes de la app.'));
+    else {
+      var opciones = {}; conAntes.forEach(function (l) { opciones[l.id] = l.lote; });
+      pc.append(formulario([
+        { k: 'loteId', label: 'Lote', req: true, chips: opciones, def: conAntes[0].id, full: true },
+        { k: 'costo', label: 'Costo por kg de café verde (S/)', type: 'number', req: true },
+        { k: 'notas', label: 'Notas', type: 'textarea', full: true }
+      ], 'Guardar costo del lote', function (x) { return registrar('costoLote', x); }));
+    }
+    c.append(pc);
+  }
+
   // ── Navigation ─────────────────────────────────────────────────────────────────────────────────────────────
   var vista = 'anio';
   document.querySelectorAll('.tabs button').forEach(function (b) {
@@ -510,16 +601,18 @@
     });
   });
   function cargar() {
-    $('nav').style.display = vista === 'config' ? 'none' : '';
-    $('leyenda').style.display = vista === 'config' ? 'none' : '';
+    var sinFecha = vista === 'config' || vista === 'cafe';
+    $('nav').style.display = sinFecha ? 'none' : '';
+    $('leyenda').style.display = sinFecha ? 'none' : '';
     if (vista === 'anio') { $('mes').textContent = String(anio); $('next').disabled = anio >= actual.y; }
     if (vista === 'mes') { $('mes').textContent = MESES[mes.m - 1] + ' ' + mes.y + (mes.y === actual.y && mes.m === actual.m ? ' · al ' + hoy.getDate() : ''); $('next').disabled = mes.y === actual.y && mes.m === actual.m; }
     $('error').textContent = '';
     $('content').textContent = 'Cargando…';
     var ruta = vista === 'anio' ? '/finanzas/salud/anio?anio=' + anio
       : vista === 'mes' ? '/finanzas/salud?mes=' + mes.y + '-' + String(mes.m).padStart(2, '0')
+      : vista === 'cafe' ? '/finanzas/cafe'
       : '/finanzas/configuracion';
-    api(ruta).then(function (d) { (vista === 'anio' ? pintarAnio : vista === 'mes' ? pintar : pintarConfig)(d); })
+    api(ruta).then(function (d) { (vista === 'anio' ? pintarAnio : vista === 'mes' ? pintar : vista === 'cafe' ? pintarCafe : pintarConfig)(d); })
       .catch(function (e) { $('content').textContent = ''; $('error').textContent = e.message; });
   }
 

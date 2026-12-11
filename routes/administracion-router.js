@@ -217,6 +217,12 @@ const FORMS = Object.freeze({
     fn: 'admin_set_opening_equity',
     fields: { fecha: 'p_opening_date', capital: 'p_capital', resultados: 'p_retained', notas: 'p_notes' },
   },
+  // Salud → Configurar → Costo del café antes de la app (11 Dec 2026, fincas 0114, owners only): the cost per kg of
+  // green coffee that was in a lot before the app. The latest one counts.
+  costoLote: {
+    fn: 'admin_set_green_lot_cost',
+    fields: { loteId: 'p_green_lot_id', costo: 'p_cost_per_kg', notas: 'p_notes' },
+  },
   retiroDueno: {
     fn: 'admin_add_owner_withdrawal',
     fields: { fecha: 'p_date', monto: 'p_amount', dueno: 'p_owner', metodo: 'p_method', notas: 'p_notes' },
@@ -717,7 +723,7 @@ function createAdministracionRouter({
     const mes = typeof req.query.mes === 'string' ? req.query.mes : '';
     if (mes && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: 'Elige un mes como 2026-12.' });
     try {
-      const r = await db(req, 'rpc/finance_health_v1', { method: 'POST',
+      const r = await db(req, 'rpc/finance_health_v2', { method: 'POST', // with the cost of sales (fincas 0114)
         body: { p_business_id: req.admin.farmId, p_month: mes ? `${mes}-01` : null } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
@@ -733,9 +739,22 @@ function createAdministracionRouter({
     const anio = typeof req.query.anio === 'string' && req.query.anio ? Number(req.query.anio) : null;
     if (anio !== null && !(Number.isInteger(anio) && anio >= 2000 && anio <= 2100)) return res.status(400).json({ error: 'Elige un año como 2026.' });
     try {
-      const r = await db(req, 'rpc/finance_health_year_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
+      const r = await db(req, 'rpc/finance_health_year_v3', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } }); // with costs (fincas 0114)
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
+      return res.json(r.data);
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Salud → Café (11 Dec 2026, fincas 0114): each green lot with its cost per kg and value, the roasted cost per kg,
+  // each product's margin, and the old compras sheet kept as history. Owners only.
+  router.get('/:businessId/finanzas/cafe', async (req, res) => {
+    try {
+      const r = await db(req, 'rpc/finance_coffee_v1', { method: 'POST', body: { p_business_id: req.admin.farmId } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven el costo del café.' });
       return res.json(r.data);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
