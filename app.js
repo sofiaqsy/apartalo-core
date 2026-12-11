@@ -183,6 +183,12 @@ app.get('/unirse/:code', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'unirse', 'index.html'));
 });
 
+// Salud de la empresa (11 Dec 2026): web page for the owners, Google sign-in; the numbers come from
+// /api/administracion/:businessId/finanzas/salud, which checks the owner in the database.
+app.get('/salud/:businessId', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'salud', 'index.html'));
+});
+
 // Admin panel
 app.get('/admin/:businessId?', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html'));

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Salud de la empresa</title>
+<!--
+  Salud de la empresa, step 1 (General Manager, 11 Dec 2026; plans/salud-del-mes-v2.md in vr-coffee).
+  Owners sign in with Google (the same Firebase project as the app); the numbers come from
+  /api/administracion/:businessId/finanzas/salud, and the database decides who may see them.
+  Every value from the server is shown with textContent, never as HTML.
+-->
+<style>
+  :root { --bg: #f6f3ee; --card: #ffffff; --ink: #2b2118; --muted: #6f6152; --line: #e7e0d6; --brand: #6b4423;
+          --green: #3b6d11; --orange: #b86e00; --red: #a32d2d; --grey: #8a8178; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .user { font-size: 13px; color: var(--muted); text-align: right; }
+  .user button { margin-top: 4px; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; }
+  .google { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; padding: 12px 20px; }
+  .login { max-width: 420px; margin: 60px auto; background: var(--card); border-radius: 16px; padding: 28px; text-align: center; }
+  .month { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; }
+  .month b { font-size: 18px; min-width: 190px; text-align: center; }
+  .five { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+  .tile { background: var(--card); border-radius: 12px; padding: 14px; }
+  .tile .n { font-size: 13px; color: var(--muted); }
+  .tile .v { font-size: 22px; font-weight: 600; margin-top: 6px; }
+  .tile .c { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .panel { background: var(--card); border-radius: 12px; padding: 2px 16px; }
+  .row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--grey); }
+  .dot.g { background: var(--green); } .dot.o { background: var(--orange); } .dot.r { background: var(--red); }
+  .row .n { font-size: 15px; }
+  .row .e { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .row .f { font-size: 12px; color: var(--muted); margin-top: 4px; display: none; }
+  .row.open .f { display: block; }
+  .row .v { font-size: 15px; font-weight: 600; text-align: right; white-space: nowrap; }
+  .row .vs { font-size: 12px; color: var(--muted); text-align: right; font-weight: 400; }
+  .missing .v { color: var(--grey); font-weight: 400; font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .error { color: var(--red); margin-top: 16px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  @media (max-width: 520px) {
+    .month b { min-width: 0; } .tile .v { font-size: 19px; }
+    .row { grid-template-columns: 12px minmax(0, 1fr); }
+    .row > div:last-child { grid-column: 2; }
+    .row .v, .row .vs { text-align: left; white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="login" class="login" hidden>
+    <h1>Salud de la empresa</h1>
+    <p class="sub">Solo para los dueños. Entra con la misma cuenta de la app.</p>
+    <p><button id="google" class="google" type="button">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      Iniciar sesión con Google
+    </button></p>
+    <p id="loginError" class="error"></p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="top">
+      <div>
+        <h1>Salud de la empresa</h1>
+        <p class="sub">Indicadores que la app ya puede calcular (paso 1). Los demás dicen qué falta registrar.</p>
+      </div>
+      <div class="user"><div id="who"></div><button id="salir" type="button">Salir</button></div>
+    </div>
+    <div class="month">
+      <button id="prev" type="button" aria-label="Mes anterior">&lsaquo;</button>
+      <b id="mes"></b>
+      <button id="next" type="button" aria-label="Mes siguiente">&rsaquo;</button>
+    </div>
+    <div class="legend"><span><i class="dot g"></i>bien</span><span><i class="dot o"></i>vigilar</span><span><i class="dot r"></i>atención</span><span><i class="dot"></i>sin dato</span><span>Toca una línea para ver cómo se calcula.</span></div>
+    <p id="error" class="error"></p>
+    <div id="content"></div>
+  </section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+(function () {
+  // The same Firebase project as the app (these web keys are public; the server checks every token).
+  firebase.initializeApp({ apiKey: 'AIzaSyB56rWRNjX2OfMg9P6OFtAaynBazX8N3tc', authDomain: 'apartalo-10146.firebaseapp.com', projectId: 'apartalo-10146' });
+  var auth = firebase.auth();
+  var business = (location.pathname.split('/')[2] || '').replace(/[^A-Za-z0-9_-]/g, '');
+  var $ = function (id) { return document.getElementById(id); };
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+  var hoy = new Date();
+  var actual = { y: hoy.getFullYear(), m: hoy.getMonth() + 1 };
+  var mes = { y: actual.y, m: actual.m };
+
+  function soles(v) {
+    if (v === null || v === undefined || isNaN(Number(v))) return '—';
+    var n = Number(v);
+    return (n < 0 ? '− ' : '') + 'S/ ' + Math.abs(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function num(v, d) { return (v === null || v === undefined) ? '—' : Number(v).toLocaleString('es-PE', { maximumFractionDigits: d || 0 }); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  // The month still running is not compared with a whole month: it shows the month before as a reference.
+  var enCurso = false, mesAnterior = '';
+  function cambio(a, b) {
+    if (a === null || a === undefined || b === null || b === undefined) return '';
+    if (enCurso) return mesAnterior + ' completo: ' + soles(b);
+    var d = Number(a) - Number(b);
+    if (Math.abs(d) < 0.005) return 'igual que el mes anterior';
+    return (d > 0 ? '+ ' : '− ') + 'S/ ' + Math.abs(d).toLocaleString('es-PE', { maximumFractionDigits: 0 }) + ' vs. mes anterior';
+  }
+
+  // One line: light, name, plain-words explanation, formula (shown on tap), value and comparison.
+  function fila(o) {
+    var r = el('div', 'row' + (o.falta ? ' missing' : ''));
+    r.append(el('i', 'dot ' + (o.luz || '')));
+    var mid = el('div');
+    mid.append(el('div', 'n', o.nombre), el('div', 'e', o.explica || ''));
+    if (o.formula) mid.append(el('div', 'f', o.formula));
+    var right = el('div');
+    right.append(el('div', 'v', o.falta ? 'Falta: ' + o.falta : o.valor));
+    if (o.vs) right.append(el('div', 'vs', o.vs));
+    r.append(mid, right);
+    if (o.formula) { r.style.cursor = 'pointer'; r.addEventListener('click', function () { r.classList.toggle('open'); }); }
+    return r;
+  }
+  function grupo(titulo, filas, nota) {
+    var frag = document.createDocumentFragment();
+    frag.append(el('h2', '', titulo));
+    var p = el('div', 'panel');
+    filas.forEach(function (f) { p.append(fila(f)); });
+    frag.append(p);
+    if (nota) frag.append(el('p', 'note', nota));
+    return frag;
+  }
+  function tile(nombre, valor, comentario) {
+    var t = el('div', 'tile');
+    t.append(el('div', 'n', nombre), el('div', 'v', valor), el('div', 'c', comentario || ''));
+    return t;
+  }
+
+  function pintar(d) {
+    var f = d.flujos || {}, a = d.anterior || {}, p = d.posicion || null, t = f.tueste || {}, ta = a.tueste || {};
+    var esActual = mes.y === actual.y && mes.m === actual.m;
+    enCurso = esActual;
+    mesAnterior = MESES[(mes.m + 10) % 12];
+    var c = $('content'); c.textContent = '';
+    var cinco = el('div', 'five');
+    cinco.append(
+      tile('Ventas', soles(f.ventas), cambio(f.ventas, a.ventas)),
+      tile('Margen bruto', '—', 'Falta el costo por lote'),
+      tile('Utilidad neta', '—', 'Falta costo por lote, activos y préstamos'),
+      tile('Flujo de caja operativo', soles(f.flujo_operativo), cambio(f.flujo_operativo, a.flujo_operativo)),
+      tile('Capital de trabajo', '—', 'Falta el valor del inventario'));
+    c.append(el('h2', '', 'Los cinco números del mes'), cinco);
+
+    var flujoLuz = f.flujo_operativo >= 0 ? 'g' : (a.flujo_operativo < 0 ? 'r' : 'o');
+    c.append(grupo('Rentabilidad', [
+      { nombre: 'Ventas', valor: soles(f.ventas), vs: cambio(f.ventas, a.ventas), luz: esActual ? '' : (f.ventas >= a.ventas ? 'g' : 'o'),
+        explica: num(f.pedidos) + ' pedidos del mes, sin los anulados y con sus descuentos.',
+        formula: 'Suma de los productos de Finca Rosal en los pedidos del mes, menos su parte del descuento.' },
+      { nombre: 'Gastos operativos', valor: soles(f.gastos_operativos), vs: cambio(f.gastos_operativos, a.gastos_operativos),
+        explica: 'Lo que costó hacer funcionar la empresa: gastos registrados del mes, sin inversiones.',
+        formula: 'Suma de los gastos del mes (no anulados, sin los marcados como inversión).' },
+      { nombre: 'Compras de café', valor: soles(f.compras), vs: cambio(f.compras, a.compras),
+        explica: 'Café comprado en el mes. No es el costo de ventas: ese café se vende después.',
+        formula: 'Suma del total de las compras con precio del mes, sin anuladas.' },
+      { nombre: 'Costo de ventas, utilidad bruta, EBITDA y márgenes', falta: 'costo por lote' },
+      { nombre: 'Depreciación, utilidad operativa y utilidad neta', falta: 'activos y préstamos' }
+    ]));
+
+    c.append(grupo('Flujo de caja', [
+      { nombre: 'Entró al banco', valor: soles(f.entro), vs: cambio(f.entro, a.entro), explica: 'Todo el dinero que entró a la cuenta BCP en el mes.',
+        formula: 'Suma de las líneas positivas del banco del mes.' },
+      { nombre: 'Salió del banco', valor: soles(f.salio), vs: cambio(f.salio, a.salio), explica: 'Todo el dinero que salió de la cuenta BCP en el mes.',
+        formula: 'Suma de las líneas negativas del banco del mes.' },
+      { nombre: 'Aportes de los dueños', valor: soles(f.aportes), explica: 'Dinero que pusieron los dueños; no viene de la operación.',
+        formula: 'Aportes de capital registrados en el mes.' },
+      { nombre: 'Inversiones pagadas', valor: soles(f.inversiones), explica: 'Pagos de gastos marcados como inversión (CAPEX).',
+        formula: 'Pagos del mes de gastos marcados como inversión.' },
+      { nombre: 'Flujo de caja operativo', valor: soles(f.flujo_operativo), vs: cambio(f.flujo_operativo, a.flujo_operativo), luz: flujoLuz,
+        explica: 'Lo que generó la operación. La ganancia no es lo mismo que la caja.',
+        formula: 'Entró − Salió + Inversiones pagadas − Aportes de los dueños.' },
+      { nombre: 'Flujo de caja libre', valor: soles(f.flujo_libre), vs: cambio(f.flujo_libre, a.flujo_libre), luz: f.flujo_libre >= 0 ? 'g' : 'o',
+        explica: 'Lo que queda después de invertir. Es la base del valor de la empresa.',
+        formula: 'Flujo de caja operativo − Inversiones pagadas.' }
+    ]));
+
+    var liq = [{ nombre: 'Efectivo en el banco', valor: soles(d.efectivo), explica: esActual ? 'Saldo de la cuenta BCP hoy.' : 'Saldo de la cuenta BCP al cierre del mes.',
+      formula: 'Saldo inicial de la cuenta (31 oct 2026) + todas las líneas del banco hasta esa fecha.', luz: d.efectivo > 0 ? 'g' : 'r' }];
+    if (p) {
+      var ed = p.por_cobrar_edades || {}, m90 = (ed.mas_de_90 || {});
+      liq.push(
+        { nombre: 'Nos deben (cuentas por cobrar)', valor: soles(p.por_cobrar),
+          luz: m90.n > 0 ? 'o' : 'g',
+          explica: num(p.por_cobrar_pedidos) + ' pedidos sin pago registrado: hasta 30 días ' + soles((ed.hasta_30 || {}).monto) +
+            ' · 31 a 90 días ' + soles((ed.de_31_a_90 || {}).monto) + ' · más de 90 días ' + soles(m90.monto) +
+            '. Revisa si alguno ya se pagó y no se marcó.',
+          formula: 'Total de cada pedido no anulado sin pago completo, menos los pagos registrados.' },
+        { nombre: 'Debemos (cuentas por pagar)', valor: soles(p.por_pagar),
+          explica: 'Gastos ' + soles(p.por_pagar_gastos) + ' · compras ' + soles(p.por_pagar_compras) + ' · pagos mensuales ' + soles(p.por_pagar_mensuales) + '.',
+          formula: 'Lo que falta pagar de cada gasto y compra, más los pagos mensuales que ya esperan en Finanzas.' },
+        { nombre: 'Adelantos abiertos', valor: soles(p.adelantos_abiertos), explica: 'Dinero adelantado a proveedores que todavía se paga en café.',
+          formula: 'Saldo de los adelantos abiertos (Compras).' },
+        { nombre: 'Prueba ácida', valor: num(p.prueba_acida, 2), luz: p.prueba_acida == null ? '' : (p.prueba_acida >= 1 ? 'g' : (p.prueba_acida >= 0.5 ? 'o' : 'r')),
+          explica: 'Cuántas veces cubrimos lo que debemos sin vender el inventario. 1 o más es bueno. Ojo: incluye lo que nos deben.',
+          formula: '(Efectivo + Nos deben + Adelantos) ÷ Debemos.' },
+        { nombre: 'Razón de efectivo', valor: num(p.razon_efectivo, 2), luz: p.razon_efectivo == null ? '' : (p.razon_efectivo >= 0.5 ? 'g' : (p.razon_efectivo >= 0.2 ? 'o' : 'r')),
+          explica: 'Cuánto de lo que debemos se puede pagar hoy con el dinero del banco.',
+          formula: 'Efectivo ÷ Debemos.' },
+        { nombre: 'Razón corriente y capital de trabajo', falta: 'valor del inventario' });
+    }
+    c.append(grupo('Liquidez', liq, p ? null : 'Lo que nos deben y lo que debemos se conoce solo para hoy: se muestra en el mes actual.'));
+
+    var ef = [];
+    if (p) {
+      ef.push(
+        { nombre: 'Días de cobro', valor: num(p.dias_cobro) + ' días', luz: p.dias_cobro == null ? '' : (p.dias_cobro <= 30 ? 'g' : (p.dias_cobro <= 60 ? 'o' : 'r')),
+          explica: 'Cuántos días tardamos en cobrar, en promedio.', formula: 'Nos deben ÷ Ventas de los últimos 30 días × 30.' },
+        { nombre: 'Días de pago', valor: num(p.dias_pago) + ' días', explica: 'Cuántos días tardamos en pagar gastos y compras.',
+          formula: '(Gastos y compras por pagar) ÷ (Gastos y compras de los últimos 30 días) × 30.' },
+        { nombre: 'Antigüedad del café verde', valor: num(p.inventario_verde_dias) + ' días',
+          luz: p.inventario_verde_dias == null ? '' : (p.inventario_verde_dias <= 120 ? 'g' : (p.inventario_verde_dias <= 240 ? 'o' : 'r')),
+          explica: 'Cuánto tiempo lleva guardado el café verde, en promedio por kg.', formula: 'Promedio de días desde que llegó cada lote verde abierto, pesado por sus kg.' });
+    }
+    ef.push(
+      { nombre: 'Rendimiento de tueste', valor: t.rendimiento != null ? num(t.rendimiento, 1) + ' %' : 'sin tuestes',
+        vs: ta.rendimiento != null ? 'mes anterior ' + num(ta.rendimiento, 1) + ' %' : '',
+        luz: t.rendimiento == null ? '' : (t.rendimiento >= 80 ? 'g' : (t.rendimiento >= 75 ? 'o' : 'r')),
+        explica: num(t.tuestes) + ' tuestes · ' + num(t.kg_verde, 1) + ' kg verde → ' + num(t.kg_tostado, 1) + ' kg tostado.',
+        formula: 'Kg tostados ÷ kg verdes × 100, de los tuestes terminados del mes.' },
+      { nombre: 'Rotación de inventario y de activos', falta: 'costo por lote y activos' });
+    c.append(grupo('Eficiencia', ef));
+
+    c.append(grupo('Solvencia y valor de la empresa', [
+      { nombre: 'Deuda / patrimonio, deuda / activos, cobertura de intereses', falta: 'activos, préstamos y patrimonio inicial' },
+      { nombre: 'ROA, ROE y ROIC', falta: 'activos, préstamos y patrimonio inicial' },
+      { nombre: 'Valor de la empresa (EBITDA × múltiplo)', falta: 'costo por lote y el múltiplo que decidan los dueños' }
+    ], 'Para abrir estos indicadores, Finanzas registra una vez: el costo por lote, los activos (con su valor y años de uso), los préstamos (o "sin préstamos") y el patrimonio inicial. Las luces son referencias iniciales para ajustar.'));
+  }
+
+  function etiquetaMes() { $('mes').textContent = MESES[mes.m - 1] + ' ' + mes.y + (mes.y === actual.y && mes.m === actual.m ? ' · al ' + hoy.getDate() : ''); }
+  function cargar() {
+    etiquetaMes();
+    $('next').disabled = mes.y === actual.y && mes.m === actual.m;
+    $('error').textContent = '';
+    $('content').textContent = 'Cargando…';
+    auth.currentUser.getIdToken().then(function (token) {
+      var q = mes.y + '-' + String(mes.m).padStart(2, '0');
+      return fetch('/api/administracion/' + encodeURIComponent(business) + '/finanzas/salud?mes=' + q, { headers: { Authorization: 'Bearer ' + token } });
+    }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'No se pudo cargar.'); return j; });
+    }).then(pintar).catch(function (e) { $('content').textContent = ''; $('error').textContent = e.message; });
+  }
+
+  $('prev').addEventListener('click', function () { mes.m--; if (mes.m < 1) { mes.m = 12; mes.y--; } cargar(); });
+  $('next').addEventListener('click', function () { mes.m++; if (mes.m > 12) { mes.m = 1; mes.y++; } cargar(); });
+  $('salir').addEventListener('click', function () { auth.signOut(); });
+  $('google').addEventListener('click', function () {
+    $('loginError').textContent = '';
+    var provider = new firebase.auth.GoogleAuthProvider();
+    auth.signInWithPopup(provider).catch(function (e) {
+      if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) return auth.signInWithRedirect(provider);
+      $('loginError').textContent = e && e.code === 'auth/unauthorized-domain'
+        ? 'Esta dirección todavía no está autorizada en Firebase para entrar con Google.'
+        : 'No se pudo entrar con Google. Inténtalo de nuevo.';
+    });
+  });
+  auth.onAuthStateChanged(function (u) {
+    $('login').hidden = !!u; $('app').hidden = !u;
+    if (!business) { $('app').hidden = true; $('login').hidden = false; $('loginError').textContent = 'Falta el negocio en la dirección (por ejemplo /salud/BIZ-002).'; return; }
+    if (u) { $('who').textContent = u.email || ''; cargar(); }
+  });
+})();
+</script>
+</body>
+</html>

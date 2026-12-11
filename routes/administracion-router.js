@@ -680,6 +680,23 @@ function createAdministracionRouter({
     }
   });
 
+  // Salud de la empresa, step 1 (11 Dec 2026, fincas 0111): the month's indicators that the app can already calculate
+  // (plans/salud-del-mes-v2.md). ?mes=2026-12 (default: this month). Owners only: the database answers null to anyone
+  // else. Read by the web page /salud/:businessId (Google sign-in) and later by the app.
+  router.get('/:businessId/finanzas/salud', async (req, res) => {
+    const mes = typeof req.query.mes === 'string' ? req.query.mes : '';
+    if (mes && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: 'Elige un mes como 2026-12.' });
+    try {
+      const r = await db(req, 'rpc/finance_health_v1', { method: 'POST',
+        body: { p_business_id: req.admin.farmId, p_month: mes ? `${mes}-01` : null } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
+      return res.json(r.data);
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
   // Finanzas → Movimientos (General Manager, 5 Nov 2026, in place of Proveedores): the statement of one account, the
   // newest first, 20 at a time (limit at most 50), with the balance after each movement and the opening balance on
   // the last page. Owners only, decided by the database; without ?cuenta it is the bank.

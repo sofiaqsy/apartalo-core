@@ -1173,3 +1173,36 @@ describe('finanzas pendientes (1 Dec 2026)', () => {
     expect(r.body.hayMas).toBe(false);
   });
 });
+
+describe('salud de la empresa (fincas 0111)', () => {
+  async function pedir(data, ruta) {
+    const fetchImpl = jest.fn(async () => reply(200, data));
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const r = await call(server, `/api/administracion/BIZ-002${ruta}`, { token: 't', method: 'GET' });
+    await new Promise(res => server.close(res));
+    return { r, fetchImpl };
+  }
+  test('asks finance_health_v1 for the month', async () => {
+    const { r, fetchImpl } = await pedir({ mes: '2026-11-01', efectivo: 1806.91 }, '/finanzas/salud?mes=2026-11');
+    expect(r.status).toBe(200);
+    expect(r.body.efectivo).toBe(1806.91);
+    const [url, opts] = fetchImpl.mock.calls[0];
+    expect(url).toMatch(/rpc\/finance_health_v1$/);
+    expect(JSON.parse(opts.body)).toEqual({ p_business_id: 'farm-rosal', p_month: '2026-11-01' });
+  });
+  test('without a month it is this month; a bad month is refused', async () => {
+    const { fetchImpl } = await pedir({}, '/finanzas/salud');
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body).p_month).toBeNull();
+    const { r } = await pedir({}, '/finanzas/salud?mes=2026-13');
+    expect(r.status).toBe(400);
+  });
+  test('anyone but an owner gets 403 (the database answers null)', async () => {
+    const { r } = await pedir(null, '/finanzas/salud');
+    expect(r.status).toBe(403);
+  });
+});
