@@ -1220,10 +1220,10 @@ describe('salud: year and configuration (fincas 0111, 0112)', () => {
     await new Promise(res => server.close(res));
     return { r, fetchImpl };
   }
-  test('the year asks finance_health_year_v1; a bad year is refused; non-owners get 403', async () => {
+  test('the year asks finance_health_year_v2; a bad year is refused; non-owners get 403', async () => {
     const { r, fetchImpl } = await pedir({ anio: 2026 }, '/finanzas/salud/anio?anio=2026');
     expect(r.body).toEqual({ anio: 2026 });
-    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_health_year_v1$/);
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_health_year_v2$/);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ p_business_id: 'farm-rosal', p_year: 2026 });
     expect((await pedir({}, '/finanzas/salud/anio?anio=26x')).r.status).toBe(400);
     expect((await pedir(null, '/finanzas/salud/anio')).r.status).toBe(403);

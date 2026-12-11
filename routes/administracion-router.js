@@ -733,7 +733,7 @@ function createAdministracionRouter({
     const anio = typeof req.query.anio === 'string' && req.query.anio ? Number(req.query.anio) : null;
     if (anio !== null && !(Number.isInteger(anio) && anio >= 2000 && anio <= 2100)) return res.status(400).json({ error: 'Elige un año como 2026.' });
     try {
-      const r = await db(req, 'rpc/finance_health_year_v1', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
+      const r = await db(req, 'rpc/finance_health_year_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       return res.json(r.data);
