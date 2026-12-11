@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
+const costoLote = require('../core/services/costo-lote');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
 // Money forms never ask for the operation number: the bank file fills it in when it matches the payment
@@ -216,12 +217,6 @@ const FORMS = Object.freeze({
   patrimonioInicial: {
     fn: 'admin_set_opening_equity',
     fields: { fecha: 'p_opening_date', capital: 'p_capital', resultados: 'p_retained', notas: 'p_notes' },
-  },
-  // Salud → Configurar → Costo del café antes de la app (11 Dec 2026, fincas 0114, owners only): the cost per kg of
-  // green coffee that was in a lot before the app. The latest one counts.
-  costoLote: {
-    fn: 'admin_set_green_lot_cost',
-    fields: { loteId: 'p_green_lot_id', costo: 'p_cost_per_kg', notas: 'p_notes' },
   },
   retiroDueno: {
     fn: 'admin_add_owner_withdrawal',
@@ -723,11 +718,13 @@ function createAdministracionRouter({
     const mes = typeof req.query.mes === 'string' ? req.query.mes : '';
     if (mes && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: 'Elige un mes como 2026-12.' });
     try {
-      const r = await db(req, 'rpc/finance_health_v2', { method: 'POST', // with the cost of sales (fincas 0114)
+      const r = await db(req, 'rpc/finance_health_v1', { method: 'POST',
         body: { p_business_id: req.admin.farmId, p_month: mes ? `${mes}-01` : null } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
-      return res.json(r.data);
+      // The database answered, so the person is an owner: the costs are calculated here (costo-lote.js).
+      const calc = await calculadoraCostos(req);
+      return res.json(calc ? costoLote.healthMonth(r.data, calc) : r.data);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
@@ -739,23 +736,73 @@ function createAdministracionRouter({
     const anio = typeof req.query.anio === 'string' && req.query.anio ? Number(req.query.anio) : null;
     if (anio !== null && !(Number.isInteger(anio) && anio >= 2000 && anio <= 2100)) return res.status(400).json({ error: 'Elige un año como 2026.' });
     try {
-      const r = await db(req, 'rpc/finance_health_year_v3', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } }); // with costs (fincas 0114)
+      const r = await db(req, 'rpc/finance_health_year_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
-      return res.json(r.data);
+      const calc = await calculadoraCostos(req);
+      return res.json(calc ? costoLote.healthYear(r.data, calc) : r.data);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
   });
 
-  // Salud → Café (11 Dec 2026, fincas 0114): each green lot with its cost per kg and value, the roasted cost per kg,
-  // each product's margin, and the old compras sheet kept as history. Owners only.
+  // Costo por lote (General Manager, 11 Dec 2026: "all the business rules should be in the backend"): the rules are in
+  // core/services/costo-lote.js; the database (fincas 0114) only keeps the data. The data is read with the server key,
+  // so every route checks the owner first with the person's own token. Null when the server key is missing.
+  async function esDueno(req) {
+    const r = await db(req, 'rpc/is_owner', { method: 'POST', body: { business: req.admin.farmId } });
+    return r.ok && r.data === true;
+  }
+  async function datosCostos(req) {
+    if (!serviceKey()) return null;
+    return costoLote.loadData(req.admin.farmId, { fetchImpl, url: supabaseUrl(), key: serviceKey() });
+  }
+  // For Año and Mes: when the costs can't be read, the page still shows the rest (without the costs).
+  async function calculadoraCostos(req) {
+    try {
+      const datos = await datosCostos(req);
+      return datos ? costoLote.costCalculator(datos, { today: costoLote.todayLima() }) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // Salud → Café: each green lot with its cost per kg and value, the roasted cost per kg, each product's margin, and
+  // the old compras sheet kept as history. Owners only.
   router.get('/:businessId/finanzas/cafe', async (req, res) => {
     try {
-      const r = await db(req, 'rpc/finance_coffee_v1', { method: 'POST', body: { p_business_id: req.admin.farmId } });
-      if (!r.ok) return sendDbError(res, r);
-      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven el costo del café.' });
-      return res.json(r.data);
+      if (!(await esDueno(req))) return res.status(403).json({ error: 'Solo los dueños ven el costo del café.' });
+      const datos = await datosCostos(req);
+      if (!datos) return res.status(503).json({ error: 'El costo del café no está configurado en el servidor.' });
+      return res.json(costoLote.coffee(datos, costoLote.costCalculator(datos, { today: costoLote.todayLima() })));
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Salud → Café → Costo del café antes de la app: an owner sets the cost per kg of the green coffee that was in a lot
+  // before the app. The latest one counts; nothing is replaced. clientRef keeps a repeated tap from saving twice.
+  router.post('/:businessId/finanzas/cafe/costo-lote', async (req, res) => {
+    const { loteId, costo, notas, clientRef } = req.body || {};
+    const valor = Number(costo);
+    if (typeof loteId !== 'string' || !loteId) return res.status(400).json({ error: 'Elige un lote.' });
+    if (!(valor > 0) || valor > 1000) return res.status(400).json({ error: 'Escribe el costo por kg de café verde.' });
+    if (!serviceKey()) return res.status(503).json({ error: 'El costo del café no está configurado en el servidor.' });
+    try {
+      if (!(await esDueno(req))) return res.status(403).json({ error: 'Solo los dueños ponen el costo de un lote.' });
+      const quien = await db(req, 'rpc/form_user', { method: 'POST', body: {} });
+      const h = { apikey: serviceKey(), Authorization: `Bearer ${serviceKey()}`, 'Content-Type': 'application/json', Accept: 'application/json' };
+      const lote = await fetchImpl(`${supabaseUrl()}/rest/v1/green_lots?id=eq.${encodeURIComponent(loteId)}&roastery_farm_id=eq.${req.admin.farmId}&select=id,lot_code`, { headers: h });
+      const filas = lote.ok ? await lote.json() : [];
+      if (!filas.length) return res.status(400).json({ error: 'Elige un lote de este negocio.' });
+      const fila = { business_id: req.admin.farmId, green_lot_id: loteId, cost_per_kg: Math.round(valor * 100) / 100,
+        notes: typeof notas === 'string' && notas.trim() ? notas.trim().slice(0, 500) : null,
+        client_ref: typeof clientRef === 'string' && clientRef ? clientRef.slice(0, 100) : null,
+        set_by: (quien.ok && typeof quien.data === 'string' && quien.data) || 'dueño' };
+      const ins = await fetchImpl(`${supabaseUrl()}/rest/v1/green_lot_opening_costs?on_conflict=client_ref`, {
+        method: 'POST', headers: { ...h, Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(fila) });
+      if (!ins.ok) return res.status(400).json({ error: 'No se guardó: inténtalo de nuevo. No se duplicará.' });
+      return res.json({ lote: filas[0].lot_code, costo_kg: fila.cost_per_kg });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }

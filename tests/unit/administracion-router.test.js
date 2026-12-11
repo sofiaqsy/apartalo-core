@@ -49,7 +49,7 @@ describe('administración router', () => {
   });
   test('only the allowed forms exist', async () => {
     expect((await call(server, '/api/administracion/BIZ-002/registrar/borrar', { token: 't' })).status).toBe(404);
-    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto', 'personal', 'activo', 'bajaActivo', 'prestamo', 'pagoPrestamo', 'sinPrestamos', 'patrimonioInicial', 'retiroDueno', 'costoLote'].sort());
+    expect(Object.keys(FORMS).sort()).toEqual(['adelanto', 'aprobarAdelanto', 'areasPersona', 'corregirArea', 'entrega', 'gasto', 'ingreso', 'pago', 'pagoGasto', 'precio', 'proveedor', 'rechazarAdelanto', 'pagoConAdelanto', 'retiro', 'solicitarPago', 'editarProveedor', 'cuentaProveedor', 'quitarCuenta', 'quitarEvidencia', 'pagoDesdeAdelantos', 'inversion', 'servicioMensual', 'quitarMensual', 'pagoMensual', 'vendedor', 'quitarVendedor', 'moverCliente', 'pagarComision', 'proveedorFinanzas', 'cerrarCuentas', 'gastoCredito', 'solicitarPagoGasto', 'editarGasto', 'anularGasto', 'gastoACredito', 'pagoVarias', 'pagoGastos', 'solicitarRestoGasto', 'personal', 'activo', 'bajaActivo', 'prestamo', 'pagoPrestamo', 'sinPrestamos', 'patrimonioInicial', 'retiroDueno'].sort());
   });
   test('pagoVarias sends the list of compras to admin_pay_purchases', async () => {
     fetchImpl.mockResolvedValue(reply(200, { payment_id: 'PY-0042', paid_now: 10000 }));
@@ -1187,12 +1187,12 @@ describe('salud de la empresa (fincas 0111)', () => {
     await new Promise(res => server.close(res));
     return { r, fetchImpl };
   }
-  test('asks finance_health_v2 for the month', async () => {
+  test('asks finance_health_v1 for the month', async () => {
     const { r, fetchImpl } = await pedir({ mes: '2026-11-01', efectivo: 1806.91 }, '/finanzas/salud?mes=2026-11');
     expect(r.status).toBe(200);
     expect(r.body.efectivo).toBe(1806.91);
     const [url, opts] = fetchImpl.mock.calls[0];
-    expect(url).toMatch(/rpc\/finance_health_v2$/);
+    expect(url).toMatch(/rpc\/finance_health_v1$/);
     expect(JSON.parse(opts.body)).toEqual({ p_business_id: 'farm-rosal', p_month: '2026-11-01' });
   });
   test('without a month it is this month; a bad month is refused', async () => {
@@ -1220,10 +1220,10 @@ describe('salud: year and configuration (fincas 0111, 0112)', () => {
     await new Promise(res => server.close(res));
     return { r, fetchImpl };
   }
-  test('the year asks finance_health_year_v3; a bad year is refused; non-owners get 403', async () => {
+  test('the year asks finance_health_year_v2; a bad year is refused; non-owners get 403', async () => {
     const { r, fetchImpl } = await pedir({ anio: 2026 }, '/finanzas/salud/anio?anio=2026');
     expect(r.body).toEqual({ anio: 2026 });
-    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_health_year_v3$/);
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_health_year_v2$/);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ p_business_id: 'farm-rosal', p_year: 2026 });
     expect((await pedir({}, '/finanzas/salud/anio?anio=26x')).r.status).toBe(400);
     expect((await pedir(null, '/finanzas/salud/anio')).r.status).toBe(403);
@@ -1238,15 +1238,17 @@ describe('salud: year and configuration (fincas 0111, 0112)', () => {
       .toEqual({ p_business_id: 'farm-rosal', p_name: 'Tostadora', p_kind: 'machinery', p_purchase_date: '2025-12-01', p_cost: 12000, p_life_years: 10 });
     expect(FORMS.patrimonioInicial.fn).toBe('admin_set_opening_equity');
   });
-  test('Café comes from finance_coffee_v1; non-owners get 403 (fincas 0114)', async () => {
-    const { r, fetchImpl } = await pedir({ lotes: [] }, '/finanzas/cafe');
-    expect(r.body).toEqual({ lotes: [] });
-    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/finance_coffee_v1$/);
-    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ p_business_id: 'farm-rosal' });
-    expect((await pedir(null, '/finanzas/cafe')).r.status).toBe(403);
+  test('Café: a non-owner gets 403 and no data is read with the server key (costo-lote.js)', async () => {
+    const { r, fetchImpl } = await pedir(false, '/finanzas/cafe');
+    expect(r.status).toBe(403);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/rpc\/is_owner$/);
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ business: 'farm-rosal' });
   });
-  test('Costo del café antes de la app sends its fields to admin_set_green_lot_cost', () => {
-    expect(toParams(FORMS.costoLote, { loteId: 'lot-7', costo: 25.5, notas: 'hoja' }, 'farm-rosal'))
-      .toEqual({ p_business_id: 'farm-rosal', p_green_lot_id: 'lot-7', p_cost_per_kg: 25.5, p_notes: 'hoja' });
+  test('Costo del café antes de la app refuses a bad cost before reading anything', async () => {
+    const { r, fetchImpl } = await pedir(true, '/finanzas/cafe/costo-lote', 'POST', { loteId: 'lot-7', costo: 0 });
+    expect(r.status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
+
 });

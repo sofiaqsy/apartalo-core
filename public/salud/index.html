@@ -586,7 +586,10 @@
         { k: 'loteId', label: 'Lote', req: true, chips: opciones, def: conAntes[0].id, full: true },
         { k: 'costo', label: 'Costo por kg de café verde (S/)', type: 'number', req: true },
         { k: 'notas', label: 'Notas', type: 'textarea', full: true }
-      ], 'Guardar costo del lote', function (x) { return registrar('costoLote', x); }));
+      ], 'Guardar costo del lote', function (x) {
+        x.clientRef = 'costoLote-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        return api('/finanzas/cafe/costo-lote', { method: 'POST', body: JSON.stringify(x) });
+      }));
     }
     c.append(pc);
   }
