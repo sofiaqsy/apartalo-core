@@ -760,7 +760,8 @@
       { t: 'Total activo corriente', v: a.corrientes, k: 's', i: 1 },
       { t: 'Activo no corriente', k: 'h', i: 1 },
       { t: 'Inmuebles, maquinaria y equipo, neto', v: a.activos_fijos, n: 6, i: 2 },
-      { t: 'Total activo no corriente', v: a.activos_fijos, k: 's', i: 1 },
+      { t: 'Construcción y obras: clasificación pendiente', v: a.obras_por_clasificar, n: 3, i: 2 },
+      { t: 'Total activo no corriente', v: a.no_corrientes, k: 's', i: 1 },
       { t: 'Total activo', v: a.total, k: 'T' },
       { t: 'Pasivo y patrimonio', k: 'h' },
       { t: 'Pasivo corriente', k: 'h', i: 1 },
@@ -772,7 +773,6 @@
       { t: 'Capital inicial', v: q.inicial, n: 8, i: 2 },
       { t: 'Aportes de los dueños', v: q.aportes, i: 2 },
       { t: 'Retiros de los dueños', v: q.retiros == null ? null : -q.retiros, i: 2 },
-      { t: 'Entregado a proyectos de la familia', v: q.proyectos_familia == null ? null : -q.proyectos_familia, n: 3, i: 2 },
       { t: 'Utilidad neta del ejercicio', v: q.utilidad_anio, i: 2 },
       { t: 'Diferencia por aclarar', v: q.diferencia_por_aclarar, n: 9, i: 2, k: 'x' },
       { t: 'Total patrimonio', v: q.total, k: 's', i: 1 },
@@ -792,12 +792,12 @@
       { t: 'Cuentas por pagar', v: f.aumento_por_pagar, i: 2 },
       { t: 'Efectivo neto de actividades de operación', v: f.operativo, k: 's' },
       { t: 'Actividades de inversión', k: 'h' },
-      { t: 'Compra de activos de VR Coffee', v: f.inversion, i: 1 },
+      { t: 'Compra de maquinaria y equipo', v: f.inversiones_empresa, i: 1 },
+      { t: 'Construcción y obras: clasificación pendiente', v: f.obras_por_clasificar, n: 3, i: 1 },
       { t: 'Efectivo neto de actividades de inversión', v: f.inversion, k: 's' },
       { t: 'Actividades de financiamiento', k: 'h' },
       { t: 'Aportes de los dueños', v: f.aportes, i: 1 },
       { t: 'Retiros de los dueños', v: f.retiros, i: 1 },
-      { t: 'Entregado a proyectos de la familia', v: f.proyectos_familia, n: 3, i: 1 },
       { t: 'Efectivo neto de actividades de financiamiento', v: f.financiamiento, k: 's' },
       { t: 'Aumento (disminución) calculado del efectivo', v: f.cambio_calculado, k: 's' },
       { t: 'Diferencia por aclarar', v: f.diferencia_por_aclarar, n: 9, k: 'x' },
@@ -821,7 +821,7 @@
       var tt = el('tr', 'T'); tt.append(el('td', '', 'Costo de ventas'), el('td', 'v', monto(r.costo_ventas))); t.append(tt);
       li.append(t); ol.append(li);
     })();
-    nota('Finca y proyectos de la familia', 'La finca y la construcción son de la familia (GM, 12 dic 2026). Los gastos de la finca son el precio del café de la familia; las inversiones de la finca y del local son dinero entregado a la familia, no activos de VR Coffee.');
+    nota('Finca y construcción', 'El café de la finca es de la familia: los gastos de la finca son su precio (GM, 12 dic 2026). La construcción del local, la carretera y la despulpadora se pagaron desde el banco de la empresa a proveedores, y es una sola empresa: no se toman como dinero entregado a la familia. Se muestran aparte, sin depreciar, hasta que la contadora decida si son un activo de la empresa (obra en curso), una cuenta por cobrar a la familia o un retiro de los dueños. Esa decisión no cambia la utilidad.');
     nota('Inventario de café', num(a.cafe_verde_kg, 1) + ' kg de café verde al costo de cada lote' + (a.cafe_verde_sin_costo_kg > 0 ? ' (' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran)' : '') + ', y ' + num(a.cafe_pergamino_kg, 1) + ' kg de pergamino a ' + soles(a.precio_pergamino_kg) + ' por kg (precio de los 90 días antes). El café tostado no se cuenta: sus lotes no bajan al vender. El inventario del 1 de enero no se registró y cuenta como 0.');
     nota('Gastos operativos', 'Gastos del año sin inversiones, menos los gastos de producción del café y los costos de la finca. Incluye los sueldos de los dueños (la mensualidad es sueldo).');
     nota('Inmuebles, maquinaria y equipo', 'Tostadora, camioneta, secadora y piladora (Configurar). Depreciación: (costo − valor final) ÷ (años de uso × 12) por cada mes.');

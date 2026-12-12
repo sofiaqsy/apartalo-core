@@ -4,11 +4,14 @@
 //
 // Decisions of the General Manager used here (second audit, reports/auditoria-2026-v2 in vr-coffee):
 //   1. (11 Dec 2026) Finca Rosal and VR Coffee / Omagua are one company (one RUC).
-//   2. (12 Dec 2026) The farm and the construction are family projects, not VR Coffee's: the family (her father)
-//      grows coffee that VR Coffee uses, and VR Coffee pays the farm's costs instead of a price per kg.
-//      So: a gasto of the farm cost centre (not an investment) is the cost of the family's coffee, part of the cost of
-//      sales, not a gasto operativo; an investment of the farm or venue cost centre is money given to the family
-//      (like an owner's withdrawal), never an asset of VR Coffee. Investments of the coffee cost centre are VR Coffee's.
+//   2. (12 Dec 2026) The farm's coffee is the family's: the family (her father) grows coffee that VR Coffee uses, and
+//      VR Coffee pays the farm's costs instead of a price per kg. So a gasto of the farm cost centre (not an
+//      investment) is the cost of the family's coffee, part of the cost of sales, not a gasto operativo.
+//   2b. (12 Dec 2026, "Yes, change it", after the external review) The investments of the farm and venue cost centres
+//      (local, road, depulper) were paid from the company's bank to suppliers, and there is one legal entity, so they
+//      are NOT taken as money given to the family. Until the accountant decides (company asset under construction,
+//      receivable from the family, or owner distribution) they are a separate non-current asset, "Construcción y obras:
+//      clasificación pendiente", and an investing outflow in the cash flow. Not depreciated. Profit does not change.
 //   3. (11 Dec 2026) All bank deposits are sales; the mensualidad is a salary (a gasto).
 //   4. (12 Dec 2026) Use the stock in the database: green lots at their cost, parchment not yet in a green lot at the
 //      parchment price ÷ 0.8 × 0.8 (that is, the parchment price per kg). Roasted coffee in stock is not counted: its
@@ -123,16 +126,16 @@ function statements(year, posicion, data, calc) {
   const porPagar = hayPosicion ? n0(posicion.por_pagar) : null;
   const banco = num(year.efectivo);
   const activosCorrientes = n0(banco) + n0(porCobrar) + n0(adelantos) + verde + n0(pergamino);
-  const activos = activosCorrientes + n0(activosFijos);
+  const obras = sum(expenses.filter(isFamilyProject), (e) => e.amount); // decision 2b
+  const activos = activosCorrientes + n0(activosFijos) + obras;
   const impuestoPorPagar = tax === null ? 0 : tax; // estimated for the year, not paid yet
   const pasivos = n0(porPagar) + impuestoPorPagar + prestamos;
 
   const eq = calc.equity;
   const aportes = sum(meses, (m) => m.aportes);
   const retiros = sum((data.withdrawals || []).filter((w) => w.status !== 'cancelled' && between(w.withdrawal_date, ini, corte)), (w) => w.amount);
-  const familia = sum(expenses.filter(isFamilyProject), (e) => e.amount);
   const utilidadAnio = utilidadNeta !== null ? utilidadNeta : uai;
-  const patrimonioExplicado = n0(eq && eq.total) + aportes + utilidadAnio - retiros - familia;
+  const patrimonioExplicado = n0(eq && eq.total) + aportes + utilidadAnio - retiros;
   const patrimonio = activos - pasivos;
   const balance = {
     fecha: corte,
@@ -140,10 +143,11 @@ function statements(year, posicion, data, calc) {
       cafe_verde: round(verde), cafe_verde_kg: round(verdeKg, 2), cafe_verde_sin_costo_kg: round(verdeSinCostoKg, 2),
       cafe_pergamino: pergamino === null ? null : round(pergamino), cafe_pergamino_kg: round(pergaminoKg, 2), precio_pergamino_kg: precioPergamino,
       cafe_tostado: null,
-      corrientes: round(activosCorrientes), activos_fijos: round(activosFijos), total: round(activos) },
+      corrientes: round(activosCorrientes), activos_fijos: round(activosFijos), obras_por_clasificar: round(obras),
+      no_corrientes: round(n0(activosFijos) + obras), total: round(activos) },
     pasivos: { por_pagar: porPagar === null ? null : round(porPagar), impuesto_renta: round(impuestoPorPagar), prestamos: round(prestamos), total: round(pasivos) },
     patrimonio: { inicial: eq ? round(eq.total) : null, inicial_aproximado: !!(eq && eq.aproximado), aportes: round(aportes),
-      utilidad_anio: round(utilidadAnio), retiros: round(retiros), proyectos_familia: round(familia),
+      utilidad_anio: round(utilidadAnio), retiros: round(retiros),
       diferencia_por_aclarar: round(patrimonio - patrimonioExplicado), total: round(patrimonio) },
     capital_de_trabajo: hayPosicion ? round(activosCorrientes - pasivos) : null,
     sin_posicion: !hayPosicion,
@@ -153,8 +157,9 @@ function statements(year, posicion, data, calc) {
   // Opening balances of por cobrar, adelantos, café and por pagar are 0 (decision 5).
   const operativo = utilidadAnio + depreciacion + impuestoPorPagar
     - n0(porCobrar) - n0(adelantos) - cafeFinal + n0(porPagar);
-  const inversion = -sum(expenses.filter(isCompanyInvestment), (e) => e.amount);
-  const financiamiento = aportes - retiros - familia + sum(loans.filter((l) => l.start_date >= ini), (l) => l.amount)
+  const inversionEmpresa = -sum(expenses.filter(isCompanyInvestment), (e) => e.amount);
+  const inversion = inversionEmpresa - obras;
+  const financiamiento = aportes - retiros + sum(loans.filter((l) => l.start_date >= ini), (l) => l.amount)
     - sum((data.loanPayments || []).filter((p) => p.status !== 'cancelled' && between(p.payment_date, ini, corte)), (p) => p.principal);
   const cambioCalculado = operativo + inversion + financiamiento;
   const cambioBanco = sum(meses, (m) => n0(m.entro) - n0(m.salio));
@@ -164,8 +169,8 @@ function statements(year, posicion, data, calc) {
     aumento_por_cobrar: round(-n0(porCobrar)), aumento_adelantos: round(-n0(adelantos)), aumento_cafe: round(-cafeFinal),
     aumento_por_pagar: round(n0(porPagar)),
     operativo: round(operativo),
-    inversiones_empresa: round(inversion), inversion: round(inversion),
-    aportes: round(aportes), retiros: round(-retiros), proyectos_familia: round(-familia),
+    inversiones_empresa: round(inversionEmpresa), obras_por_clasificar: round(-obras), inversion: round(inversion),
+    aportes: round(aportes), retiros: round(-retiros),
     financiamiento: round(financiamiento),
     cambio_calculado: round(cambioCalculado),
     banco_inicio: banco === null ? null : round(banco - cambioBanco), banco_fin: round(banco), cambio_banco: round(cambioBanco),

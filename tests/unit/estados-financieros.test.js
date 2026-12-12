@@ -80,13 +80,14 @@ describe('the three statements', () => {
     expect(r.utilidad_neta).toBe(913.5);
   });
 
-  test('balance: coffee at cost, family projects out of the assets, the gap shown', () => {
+  test('balance: coffee at cost, construction as a separate asset pending classification, the gap shown', () => {
     const b = s.balance;
     expect(b.activos.cafe_verde_sin_costo_kg).toBe(5);
-    expect(b.activos.total).toBe(1500 + 300 + 50 + 400 + 150 + 1000);
+    expect(b.activos.obras_por_clasificar).toBe(700);
+    expect(b.activos.total).toBe(1500 + 300 + 50 + 400 + 150 + 1000 + 700);
     expect(b.pasivos.total).toBe(80 + 101.5);
-    expect(b.patrimonio.proyectos_familia).toBe(700);
-    const explained = 2000 + 200 + 913.5 - 30 - 700;
+    expect(b.patrimonio.proyectos_familia).toBeUndefined();
+    const explained = 2000 + 200 + 913.5 - 30;
     expect(b.patrimonio.diferencia_por_aclarar).toBe(round2(b.patrimonio.total - explained));
     expect(s.en_curso).toBe(true);
   });
@@ -94,8 +95,10 @@ describe('the three statements', () => {
   test('cash flow: from the profit to the bank, and the gap with the real bank', () => {
     const f = s.flujo;
     expect(f.operativo).toBe(round2(913.5 + 15 + 101.5 - 300 - 50 - 550 + 80));
-    expect(f.inversion).toBe(-90);
-    expect(f.financiamiento).toBe(200 - 30 - 700);
+    expect(f.inversiones_empresa).toBe(-90);
+    expect(f.obras_por_clasificar).toBe(-700);
+    expect(f.inversion).toBe(-790);
+    expect(f.financiamiento).toBe(200 - 30);
     expect(f.cambio_banco).toBe(400);
     expect(f.banco_inicio).toBe(1100);
     expect(f.diferencia_por_aclarar).toBe(round2(400 - (f.operativo + f.inversion + f.financiamiento)));
