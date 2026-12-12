@@ -73,7 +73,29 @@
   .item .n { font-size: 15px; } .item .e { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .item .v { font-weight: 600; text-align: right; }
   .small { font-size: 13px; padding: 6px 10px; margin-top: 6px; }
+  table.ef { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--card); font-variant-numeric: tabular-nums; }
+  .efbox { background: var(--card); border-radius: 12px; padding: 18px 20px 14px; margin-top: 16px; }
+  .efbox .head { text-align: center; margin-bottom: 14px; }
+  .efbox .head .co { font-weight: 600; font-size: 15px; }
+  .efbox .head .tt { font-weight: 700; font-size: 17px; margin-top: 2px; text-transform: uppercase; letter-spacing: .02em; }
+  .efbox .head .pp { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  table.ef th { font-size: 12px; color: var(--muted); font-weight: 500; text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--ink); }
+  table.ef th:first-child { text-align: left; }
+  table.ef td { padding: 4px 8px; text-align: right; white-space: nowrap; }
+  table.ef td:first-child { text-align: left; white-space: normal; }
+  table.ef td.nt { color: var(--muted); font-size: 12px; width: 44px; text-align: center; }
+  table.ef td.pc { color: var(--muted); font-size: 12px; width: 70px; }
+  table.ef tr.h td { font-weight: 700; padding-top: 14px; text-transform: uppercase; font-size: 13px; }
+  table.ef tr.s td { font-weight: 600; }
+  table.ef tr.s td.v { border-top: 1px solid var(--ink); }
+  table.ef tr.T td { font-weight: 700; padding-top: 8px; }
+  table.ef tr.T td.v { border-top: 1px solid var(--ink); border-bottom: 3px double var(--ink); }
+  table.ef tr.x td { color: var(--orange); }
+  table.ef td.i1 { padding-left: 22px; } table.ef td.i2 { padding-left: 40px; }
+  ol.notas { font-size: 13px; color: var(--ink); padding-left: 22px; margin: 8px 0 0; }
+  ol.notas li { margin: 0 0 8px; } ol.notas b { font-weight: 600; }
   @media (max-width: 520px) {
+    table.ef { font-size: 13px; } table.ef td.pc { display: none; } table.ef th.pc { display: none; } .efbox { padding: 14px 10px; }
     .month b { min-width: 0; } .tile .v { font-size: 19px; }
     .row { grid-template-columns: 12px minmax(0, 1fr); }
     .row > div:last-child { grid-column: 2; }
@@ -681,93 +703,132 @@
     c.append(pc);
   }
 
-  // Estados financieros (12 Dec 2026, as the CFI Amazon case): the numbers and the rules come from the server
-  // (core/services/estados-financieros.js); the page only shows them. Tap a line to see its formula.
+  // Estados financieros (12 Dec 2026, as the CFI Amazon case, in the regular design of a financial statement: the
+  // General Manager, 12 Dec 2026). Numbers and rules come from the server (core/services/estados-financieros.js); the
+  // page only lays them out. Negatives in parentheses; subtotals with a line, totals with a double line.
   function pintarEstados(d) {
     var c = $('content'); c.textContent = '';
-    var r = d.resultados, b = d.balance || {}, a = b.activos || {}, p = b.pasivos || {}, q = b.patrimonio || {}, f = d.flujo || {};
-    var nota = d.en_curso ? 'Provisional: el año sigue en curso, datos al ' + fecha(d.corte) + '. No es un estado auditado.' : 'Datos al ' + fecha(d.corte) + '. No es un estado auditado.';
-    c.append(el('p', 'note', nota));
-    function signo(v) { return v == null ? '—' : (v < 0 ? '− ' + soles(-v) : soles(v)); }
-    function luz(v) { return v == null ? '' : (v >= 0 ? 'g' : 'r'); }
+    var r = d.resultados || {}, b = d.balance || {}, a = b.activos || {}, p = b.pasivos || {}, q = b.patrimonio || {}, f = d.flujo || {};
+    function largo(iso) { var x = String(iso).slice(0, 10).split('-'); return Number(x[2]) + ' de ' + MESES[Number(x[1]) - 1] + ' de ' + x[0]; }
+    function monto(v) {
+      if (v === null || v === undefined || isNaN(Number(v))) return '—';
+      var n = Math.round(Number(v)), t = Math.abs(n).toLocaleString('en-US');
+      return n < 0 ? '(' + t + ')' : t;
+    }
+    var periodo = 'Del ' + largo(d.anio + '-01-01') + ' al ' + largo(d.corte);
+    var estado = d.en_curso ? 'Provisional: el año sigue en curso. No auditado.' : 'No auditado.';
+    function estadoBox(titulo, fecha, filas, conPct) {
+      var box = el('div', 'efbox'), h = el('div', 'head');
+      h.append(el('div', 'co', 'Finca Rosal · VR Coffee'), el('div', 'tt', titulo), el('div', 'pp', fecha), el('div', 'pp', '(Expresado en soles) · ' + estado));
+      box.append(h);
+      var t = el('table', 'ef'), hr = el('tr');
+      hr.append(el('th', '', ''), el('th', '', 'Nota'), el('th', '', 'S/'));
+      if (conPct) hr.append(el('th', 'pc', '% ventas'));
+      t.append(hr);
+      filas.forEach(function (x) {
+        var tr = el('tr', x.k || ''), td = el('td', x.i ? 'i' + x.i : '', x.t);
+        tr.append(td, el('td', 'nt', x.n ? String(x.n) : ''), el('td', 'v', x.k === 'h' || (x.v === undefined && !x.falta) ? '' : (x.falta ? 'n.d.' : monto(x.v))));
+        if (conPct) tr.append(el('td', 'pc', x.k === 'h' || x.v == null || x.i || !r.ventas ? '' : (100 * x.v / r.ventas).toFixed(1) + ' %'));
+        t.append(tr);
+      });
+      box.append(t);
+      return box;
+    }
 
-    c.append(grupo('Estado de resultados', [
-      { nombre: 'Ventas', valor: soles(r.ventas), explica: 'Del ' + fecha(r.desde) + ' al ' + fecha(r.hasta) + ', sin pedidos anulados.',
-        formula: 'Suma de los productos de Finca Rosal en los pedidos del año, con sus descuentos.' },
-      { nombre: 'Café al inicio del año', valor: soles(r.cafe_inicial), explica: 'No se registró el café que había el 1 de enero; cuenta como 0.', formula: 'Stock del 1 de enero (no registrado).' },
-      { nombre: 'Más café comprado', valor: soles(r.cafe_comprado), explica: 'Compras de la hoja antigua y de la app' + (r.cafe_comprado_sin_precio ? '; ' + r.cafe_comprado_sin_precio + ' compra sin precio no suma' : '') + '.',
-        formula: 'Suma del total de las compras del año (hoja de compras + app), sin anuladas.' },
-      { nombre: 'Más gastos del café', valor: soles(r.gastos_al_costo), explica: 'Transporte y combustible de compras, gas, luz y sueldo del tostador, empaque.',
-        formula: 'Gastos del centro de costo Café de las categorías que van al costo (Café → costo por lote).' },
-      { nombre: 'Más café de la familia', valor: soles(r.costo_cafe_familia), explica: 'Los costos de la finca: VR Coffee los paga en lugar de pagar un precio por kg a la familia (GM, 12 dic 2026).',
-        formula: 'Gastos del centro de costo Finca que no son inversión.' },
-      { nombre: 'Menos café que queda', valor: signo(r.cafe_final), explica: 'Café verde y pergamino en stock hoy, a su costo. El tostado no se cuenta.',
-        formula: 'Kg de cada lote verde × su costo + kg de pergamino × precio del pergamino.' },
-      { nombre: 'Costo de ventas', valor: signo(-r.costo_ventas), explica: 'Lo que costó el café vendido: cada sol pagado por café cuenta una sola vez.',
-        formula: 'Café al inicio + comprado + gastos del café + café de la familia − café que queda.' },
-      { nombre: 'Utilidad bruta', valor: signo(r.utilidad_bruta), luz: luz(r.utilidad_bruta), explica: 'Margen bruto ' + pct(r.margen_bruto) + '.', formula: 'Ventas − costo de ventas.' },
-      { nombre: 'Gastos operativos', valor: signo(-r.gastos_operativos), explica: 'Sueldos, transporte, mantenimiento, servicios y otros de VR Coffee.',
-        formula: 'Gastos del año (sin inversiones) − gastos del café − costos de la finca.' },
-      { nombre: 'EBITDA', valor: signo(r.ebitda), luz: luz(r.ebitda), explica: 'Margen EBITDA ' + pct(r.margen_ebitda) + '.', formula: 'Utilidad bruta − gastos operativos.' },
-      { nombre: 'Depreciación', valor: signo(-r.depreciacion), explica: 'Desgaste de la tostadora, la camioneta y las máquinas.', formula: '(Costo − valor final) ÷ (años de uso × 12) por mes (Configurar).' },
-      { nombre: 'Utilidad operativa', valor: signo(r.utilidad_operativa), luz: luz(r.utilidad_operativa), explica: 'Margen operativo ' + pct(r.margen_operativo) + '.', formula: 'EBITDA − depreciación.' },
-      { nombre: 'Intereses', valor: signo(-r.intereses), explica: 'De los préstamos registrados.', formula: 'Intereses de los pagos de préstamos.' },
-      { nombre: 'Utilidad antes de impuestos', valor: signo(r.utilidad_antes_impuestos), luz: luz(r.utilidad_antes_impuestos), formula: 'Utilidad operativa − intereses.' },
-      r.impuesto_renta == null ? { nombre: 'Impuesto a la renta', falta: 'régimen tributario (Configurar)' }
-        : { nombre: 'Impuesto a la renta', valor: signo(-r.impuesto_renta), explica: aprox(d.supuestos) || 'Según el régimen de Configurar.', formula: 'Utilidad antes de impuestos × tasa (nada si hay pérdida); RER: ventas × tasa.' },
-      { nombre: 'Utilidad neta', valor: signo(r.utilidad_neta), luz: luz(r.utilidad_neta), explica: 'Margen neto ' + pct(r.margen_neto) + '.', formula: 'Utilidad antes de impuestos − impuesto a la renta.' }
-    ], 'Distinto de Salud → Año: allí cada kg vendido se cuesta al precio de compra del mes; aquí se cuenta lo que de verdad se pagó por el café en el año.'));
+    c.append(estadoBox('Estado de resultados', periodo, [
+      { t: 'Ventas netas', v: r.ventas, n: 1, k: 's' },
+      { t: 'Costo de ventas', v: r.costo_ventas == null ? null : -r.costo_ventas, n: '2, 3' },
+      { t: 'Utilidad bruta', v: r.utilidad_bruta, k: 's' },
+      { t: 'Gastos operativos', v: r.gastos_operativos == null ? null : -r.gastos_operativos, n: 5 },
+      { t: 'EBITDA', v: r.ebitda, k: 's' },
+      { t: 'Depreciación', v: r.depreciacion == null ? null : -r.depreciacion, n: 6 },
+      { t: 'Utilidad operativa', v: r.utilidad_operativa, k: 's' },
+      { t: 'Gastos financieros', v: r.intereses == null ? null : -r.intereses },
+      { t: 'Utilidad antes de impuestos', v: r.utilidad_antes_impuestos, k: 's' },
+      { t: 'Impuesto a la renta', v: r.impuesto_renta == null ? null : -r.impuesto_renta, n: 7, falta: r.impuesto_renta == null },
+      { t: 'Utilidad neta del ejercicio', v: r.utilidad_neta, k: 'T' }
+    ], true));
 
-    var sinPos = b.sin_posicion ? { falta: 'solo se conoce para hoy' } : {};
-    c.append(grupo('Balance general al ' + fecha(b.fecha), [
-      { nombre: 'Banco', valor: soles(a.banco), explica: 'Saldo de la cuenta BCP.', formula: 'Saldo inicial de la cuenta + movimientos del banco hasta la fecha.' },
-      Object.assign({ nombre: 'Por cobrar a clientes', valor: soles(a.por_cobrar), explica: 'Pedidos entregados que todavía no se pagan.', formula: 'Total de cada pedido no anulado − lo pagado.' }, a.por_cobrar == null ? sinPos : {}),
-      Object.assign({ nombre: 'Adelantos a proveedores', valor: soles(a.adelantos), explica: 'Dinero adelantado que todavía se debe en café.', formula: 'Saldo de los adelantos abiertos.' }, a.adelantos == null ? sinPos : {}),
-      { nombre: 'Café verde', valor: soles(a.cafe_verde), explica: num(a.cafe_verde_kg, 1) + ' kg en lotes' + (a.cafe_verde_sin_costo_kg > 0 ? '; ' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran' : '') + '.',
-        formula: 'Kg de cada lote × su costo por kg (Café).' },
-      a.cafe_pergamino == null ? { nombre: 'Café pergamino', falta: 'precio del pergamino' }
-        : { nombre: 'Café pergamino', valor: soles(a.cafe_pergamino), explica: num(a.cafe_pergamino_kg, 1) + ' kg que todavía no pasan a un lote verde, a ' + soles(a.precio_pergamino_kg) + ' por kg.',
-          formula: 'Kg de pergamino en stock × precio promedio del pergamino comprado en los 90 días antes.' },
-      { nombre: 'Café tostado', falta: 'conteo físico', explica: 'Los lotes tostados no bajan al vender, así que su número no es real (12 dic 2026).' },
-      { nombre: 'Activos fijos', valor: soles(a.activos_fijos), explica: 'Tostadora, camioneta, secadora y piladora, menos su desgaste.', formula: 'Costo − depreciación acumulada (Configurar).' },
-      { nombre: 'Total de activos', valor: soles(a.total), luz: 'g', formula: 'Suma de lo anterior.' },
-      Object.assign({ nombre: 'Por pagar', valor: soles(p.por_pagar), explica: 'Gastos, compras y pagos mensuales pendientes.', formula: 'Gastos sin pagar + compras sin pagar + mensuales por pagar.' }, p.por_pagar == null ? sinPos : {}),
-      { nombre: 'Impuesto a la renta por pagar', valor: soles(p.impuesto_renta), explica: 'El impuesto estimado del año.' + aprox(d.supuestos), formula: 'El impuesto del estado de resultados.' },
-      { nombre: 'Préstamos', valor: soles(p.prestamos), formula: 'Préstamos recibidos − capital pagado.' },
-      { nombre: 'Total de pasivos', valor: soles(p.total), luz: 'o', formula: 'Suma de lo que se debe.' },
-      { nombre: 'Patrimonio inicial', valor: soles(q.inicial), explica: q.inicial_aproximado ? 'Aproximado: se corrige en Configurar.' : 'Al 1 de enero.', formula: 'Capital + resultados acumulados guardados en Configurar.' },
-      { nombre: 'Aportes de los dueños', valor: soles(q.aportes), formula: 'Aportes del año registrados.' },
-      { nombre: 'Utilidad del año', valor: signo(q.utilidad_anio), luz: luz(q.utilidad_anio), formula: 'La utilidad neta del estado de resultados.' },
-      { nombre: 'Retiros de los dueños', valor: signo(-q.retiros), formula: 'Retiros del año registrados en Configurar.' },
-      { nombre: 'Dinero para proyectos de la familia', valor: signo(-q.proyectos_familia), explica: 'La construcción del local y la cafetería, el camino y el equipo de la finca: son de la familia, no de VR Coffee (GM, 12 dic 2026).',
-        formula: 'Gastos marcados como inversión de los centros de costo Finca y Local.' },
-      { nombre: 'Diferencia por aclarar', valor: signo(q.diferencia_por_aclarar), luz: Math.abs(q.diferencia_por_aclarar || 0) < 1 ? 'g' : 'o',
-        explica: 'Lo que el registro no explica: aportes o ventas sin registrar, retiros en efectivo para la finca sin gasto, café del 1 de enero, activos sin pago registrado.',
-        formula: '(Activos − pasivos) − (patrimonio inicial + aportes + utilidad − retiros − proyectos de la familia).' },
-      { nombre: 'Patrimonio', valor: signo(q.total), luz: luz(q.total), formula: 'Total de activos − total de pasivos.' },
-      { nombre: 'Capital de trabajo', valor: b.capital_de_trabajo == null ? '—' : signo(b.capital_de_trabajo), luz: luz(b.capital_de_trabajo), explica: 'Lo que queda para operar si se paga todo lo que se debe.',
-        formula: 'Activos corrientes (banco, por cobrar, adelantos, café) − pasivos.' }
-    ], 'Por cobrar, adelantos y café empiezan en 0 el 1 de enero: no se registraron ese día.'));
+    c.append(estadoBox('Estado de situación financiera', 'Al ' + largo(b.fecha), [
+      { t: 'Activo', k: 'h' },
+      { t: 'Activo corriente', k: 'h', i: 1 },
+      { t: 'Efectivo (banco)', v: a.banco, i: 2 },
+      { t: 'Cuentas por cobrar a clientes', v: a.por_cobrar, i: 2, falta: a.por_cobrar == null },
+      { t: 'Anticipos a proveedores', v: a.adelantos, i: 2, falta: a.adelantos == null },
+      { t: 'Inventario de café verde', v: a.cafe_verde, n: 4, i: 2 },
+      { t: 'Inventario de café pergamino', v: a.cafe_pergamino, n: 4, i: 2, falta: a.cafe_pergamino == null },
+      { t: 'Total activo corriente', v: a.corrientes, k: 's', i: 1 },
+      { t: 'Activo no corriente', k: 'h', i: 1 },
+      { t: 'Inmuebles, maquinaria y equipo, neto', v: a.activos_fijos, n: 6, i: 2 },
+      { t: 'Total activo no corriente', v: a.activos_fijos, k: 's', i: 1 },
+      { t: 'Total activo', v: a.total, k: 'T' },
+      { t: 'Pasivo y patrimonio', k: 'h' },
+      { t: 'Pasivo corriente', k: 'h', i: 1 },
+      { t: 'Cuentas por pagar', v: p.por_pagar, i: 2, falta: p.por_pagar == null },
+      { t: 'Impuesto a la renta por pagar', v: p.impuesto_renta, n: 7, i: 2 },
+      { t: 'Préstamos', v: p.prestamos, i: 2 },
+      { t: 'Total pasivo', v: p.total, k: 's', i: 1 },
+      { t: 'Patrimonio', k: 'h', i: 1 },
+      { t: 'Capital inicial', v: q.inicial, n: 8, i: 2 },
+      { t: 'Aportes de los dueños', v: q.aportes, i: 2 },
+      { t: 'Retiros de los dueños', v: q.retiros == null ? null : -q.retiros, i: 2 },
+      { t: 'Entregado a proyectos de la familia', v: q.proyectos_familia == null ? null : -q.proyectos_familia, n: 3, i: 2 },
+      { t: 'Utilidad neta del ejercicio', v: q.utilidad_anio, i: 2 },
+      { t: 'Diferencia por aclarar', v: q.diferencia_por_aclarar, n: 9, i: 2, k: 'x' },
+      { t: 'Total patrimonio', v: q.total, k: 's', i: 1 },
+      { t: 'Total pasivo y patrimonio', v: (p.total || 0) + (q.total || 0), k: 'T' }
+    ], false));
 
-    c.append(grupo('Flujo de efectivo', [
-      { nombre: 'Utilidad del año', valor: signo(f.utilidad), formula: 'Del estado de resultados.' },
-      { nombre: 'Más depreciación', valor: signo(f.depreciacion), explica: 'No sale dinero del banco.', formula: 'Depreciación del estado de resultados.' },
-      { nombre: 'Más impuesto todavía no pagado', valor: signo(f.impuesto_no_pagado), formula: 'Impuesto a la renta estimado del año.' },
-      { nombre: 'Menos lo que falta cobrar', valor: signo(f.aumento_por_cobrar), formula: '− (por cobrar hoy − por cobrar al 1 de enero).' },
-      { nombre: 'Menos adelantos abiertos', valor: signo(f.aumento_adelantos), formula: '− (adelantos hoy − al 1 de enero).' },
-      { nombre: 'Menos café en stock', valor: signo(f.aumento_cafe), formula: '− (café verde y pergamino hoy − al 1 de enero).' },
-      { nombre: 'Más lo que falta pagar', valor: signo(f.aumento_por_pagar), formula: 'Por pagar hoy − al 1 de enero.' },
-      { nombre: 'Flujo de la operación', valor: signo(f.operativo), luz: luz(f.operativo), formula: 'Suma de las líneas anteriores.' },
-      { nombre: 'Inversiones de VR Coffee', valor: signo(f.inversion), formula: 'Gastos marcados como inversión del centro de costo Café.' },
-      { nombre: 'Aportes de los dueños', valor: signo(f.aportes), formula: 'Aportes del año.' },
-      { nombre: 'Retiros de los dueños', valor: signo(f.retiros), formula: 'Retiros del año.' },
-      { nombre: 'Dinero para proyectos de la familia', valor: signo(f.proyectos_familia), formula: 'Inversiones de Finca y Local.' },
-      { nombre: 'Flujo de financiamiento', valor: signo(f.financiamiento), formula: 'Aportes − retiros − proyectos de la familia + préstamos recibidos − capital pagado.' },
-      { nombre: 'Cambio calculado', valor: signo(f.cambio_calculado), formula: 'Operación + inversiones + financiamiento.' },
-      { nombre: 'Cambio real del banco', valor: signo(f.cambio_banco), explica: 'De ' + soles(f.banco_inicio) + ' a ' + soles(f.banco_fin) + '.', formula: 'Todo lo que entró al banco − todo lo que salió en el año.' },
-      { nombre: 'Diferencia por aclarar', valor: signo(f.diferencia_por_aclarar), luz: Math.abs(f.diferencia_por_aclarar || 0) < 1 ? 'g' : 'o',
-        explica: 'Dinero que entró o salió del banco sin un registro que lo explique.', formula: 'Cambio real del banco − cambio calculado.' }
-    ]));
+    c.append(estadoBox('Estado de flujos de efectivo', periodo + ' · método indirecto', [
+      { t: 'Actividades de operación', k: 'h' },
+      { t: 'Utilidad neta del ejercicio', v: f.utilidad, i: 1 },
+      { t: 'Ajustes que no mueven efectivo:', k: '', i: 1 },
+      { t: 'Depreciación', v: f.depreciacion, i: 2 },
+      { t: 'Impuesto a la renta por pagar', v: f.impuesto_no_pagado, i: 2 },
+      { t: 'Cambios en el capital de trabajo:', k: '', i: 1 },
+      { t: 'Cuentas por cobrar', v: f.aumento_por_cobrar, i: 2 },
+      { t: 'Anticipos a proveedores', v: f.aumento_adelantos, i: 2 },
+      { t: 'Inventario de café', v: f.aumento_cafe, i: 2 },
+      { t: 'Cuentas por pagar', v: f.aumento_por_pagar, i: 2 },
+      { t: 'Efectivo neto de actividades de operación', v: f.operativo, k: 's' },
+      { t: 'Actividades de inversión', k: 'h' },
+      { t: 'Compra de activos de VR Coffee', v: f.inversion, i: 1 },
+      { t: 'Efectivo neto de actividades de inversión', v: f.inversion, k: 's' },
+      { t: 'Actividades de financiamiento', k: 'h' },
+      { t: 'Aportes de los dueños', v: f.aportes, i: 1 },
+      { t: 'Retiros de los dueños', v: f.retiros, i: 1 },
+      { t: 'Entregado a proyectos de la familia', v: f.proyectos_familia, n: 3, i: 1 },
+      { t: 'Efectivo neto de actividades de financiamiento', v: f.financiamiento, k: 's' },
+      { t: 'Aumento (disminución) calculado del efectivo', v: f.cambio_calculado, k: 's' },
+      { t: 'Diferencia por aclarar', v: f.diferencia_por_aclarar, n: 9, k: 'x' },
+      { t: 'Aumento (disminución) neto del efectivo', v: f.cambio_banco, k: 's' },
+      { t: 'Efectivo al inicio del período', v: f.banco_inicio },
+      { t: 'Efectivo al final del período', v: f.banco_fin, k: 'T' }
+    ], false));
+
+    c.append(el('h2', '', 'Notas a los estados financieros'));
+    var box = el('div', 'efbox'), ol = el('ol', 'notas');
+    function nota(titulo, texto) { var li = el('li'); li.append(el('b', '', titulo + '. '), document.createTextNode(texto)); ol.append(li); }
+    nota('Ventas', 'Pedidos del año sin anulados, con sus descuentos. Todos los depósitos al banco son ventas (GM, 11 dic 2026).');
+    (function () {
+      var li = el('li'); li.append(el('b', '', 'Costo de ventas. '), document.createTextNode('Cada sol pagado por café se cuenta una sola vez.' + (r.cafe_comprado_sin_precio ? ' ' + r.cafe_comprado_sin_precio + ' compra sin precio no suma.' : '')));
+      var t = el('table', 'ef'); t.style.marginTop = '6px';
+      [['Inventario inicial de café (no registrado)', r.cafe_inicial], ['Más: compras de café (hoja de compras y app)', r.cafe_comprado],
+       ['Más: gastos de producción (transporte y combustible de compras, gas, luz, sueldo del tostador, empaque)', r.gastos_al_costo],
+       ['Más: café de la familia, costos de la finca (nota 3)', r.costo_cafe_familia], ['Menos: inventario final de café (nota 4)', r.cafe_final]].forEach(function (x) {
+        var tr = el('tr'); tr.append(el('td', '', x[0]), el('td', 'v', monto(x[1]))); t.append(tr);
+      });
+      var tt = el('tr', 'T'); tt.append(el('td', '', 'Costo de ventas'), el('td', 'v', monto(r.costo_ventas))); t.append(tt);
+      li.append(t); ol.append(li);
+    })();
+    nota('Finca y proyectos de la familia', 'La finca y la construcción son de la familia (GM, 12 dic 2026). Los gastos de la finca son el precio del café de la familia; las inversiones de la finca y del local son dinero entregado a la familia, no activos de VR Coffee.');
+    nota('Inventario de café', num(a.cafe_verde_kg, 1) + ' kg de café verde al costo de cada lote' + (a.cafe_verde_sin_costo_kg > 0 ? ' (' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran)' : '') + ', y ' + num(a.cafe_pergamino_kg, 1) + ' kg de pergamino a ' + soles(a.precio_pergamino_kg) + ' por kg (precio de los 90 días antes). El café tostado no se cuenta: sus lotes no bajan al vender. El inventario del 1 de enero no se registró y cuenta como 0.');
+    nota('Gastos operativos', 'Gastos del año sin inversiones, menos los gastos de producción del café y los costos de la finca. Incluye los sueldos de los dueños (la mensualidad es sueldo).');
+    nota('Inmuebles, maquinaria y equipo', 'Tostadora, camioneta, secadora y piladora (Configurar). Depreciación: (costo − valor final) ÷ (años de uso × 12) por cada mes.');
+    nota('Impuesto a la renta', d.supuestos ? (REGIMEN[d.supuestos.regimen] || d.supuestos.regimen) + ', ' + num(d.supuestos.tasa_renta, 2) + ' %' + (d.supuestos.regimen === 'rer' ? ' de las ventas.' : ' de la utilidad antes de impuestos (nada si hay pérdida).') + aprox(d.supuestos) : 'Falta el régimen tributario en Configurar.');
+    nota('Capital inicial', 'Patrimonio al 1 de enero guardado en Configurar (banco y activos, sin deudas).' + (q.inicial_aproximado ? ' Aproximado.' : ''));
+    nota('Diferencia por aclarar', 'Lo que los registros no explican: café en stock al 1 de enero, aportes o ventas sin registrar, retiros en efectivo para la finca sin gasto, activos sin pago registrado. No se esconde ni se fuerza a cero.');
+    box.append(ol); c.append(box);
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────────────────────────────────────────
