@@ -774,9 +774,13 @@
       { t: 'Aportes de los dueños', v: q.aportes, i: 2 },
       { t: 'Retiros de los dueños', v: q.retiros == null ? null : -q.retiros, i: 2 },
       { t: 'Utilidad neta del ejercicio', v: q.utilidad_anio, i: 2 },
-      { t: 'Diferencia por aclarar', v: q.diferencia_por_aclarar, n: 9, i: 2, k: 'x' },
       { t: 'Total patrimonio', v: q.total, k: 's', i: 1 },
-      { t: 'Total pasivo y patrimonio', v: (p.total || 0) + (q.total || 0), k: 'T' }
+      { t: 'Total pasivo y patrimonio', v: b.total_pasivo_patrimonio, k: 'T' }
+    ], false));
+    c.append(estadoBox('Conciliación del estado de situación financiera', 'Fuera del estado: lo que los registros no explican', [
+      { t: 'Total activo', v: a.total },
+      { t: 'Menos: total pasivo y patrimonio', v: b.total_pasivo_patrimonio == null ? null : -b.total_pasivo_patrimonio },
+      { t: 'Activos no explicados por los registros', v: b.diferencia_por_aclarar, n: 9, k: 'x' }
     ], false));
 
     c.append(estadoBox('Estado de flujos de efectivo', periodo + ' · método indirecto', [
@@ -799,11 +803,14 @@
       { t: 'Aportes de los dueños', v: f.aportes, i: 1 },
       { t: 'Retiros de los dueños', v: f.retiros, i: 1 },
       { t: 'Efectivo neto de actividades de financiamiento', v: f.financiamiento, k: 's' },
-      { t: 'Aumento (disminución) calculado del efectivo', v: f.cambio_calculado, k: 's' },
-      { t: 'Diferencia por aclarar', v: f.diferencia_por_aclarar, n: 9, k: 'x' },
-      { t: 'Aumento (disminución) neto del efectivo', v: f.cambio_banco, k: 's' },
+      { t: 'Aumento (disminución) neto del efectivo', v: f.cambio_calculado, k: 's' },
       { t: 'Efectivo al inicio del período', v: f.banco_inicio },
-      { t: 'Efectivo al final del período', v: f.banco_fin, k: 'T' }
+      { t: 'Efectivo al final del período, según los registros', v: f.efectivo_final_registros, k: 'T' }
+    ], false));
+    c.append(estadoBox('Conciliación del efectivo', 'Fuera del estado: lo que los registros no explican', [
+      { t: 'Efectivo al final del período, según el banco', v: f.banco_fin },
+      { t: 'Menos: efectivo al final, según los registros', v: f.efectivo_final_registros == null ? null : -f.efectivo_final_registros },
+      { t: 'Efectivo no explicado por los registros', v: f.diferencia_por_aclarar, n: 9, k: 'x' }
     ], false));
 
     c.append(el('h2', '', 'Notas a los estados financieros'));
@@ -827,7 +834,7 @@
     nota('Inmuebles, maquinaria y equipo', 'Tostadora, camioneta, secadora y piladora (Configurar). Depreciación: (costo − valor final) ÷ (años de uso × 12) por cada mes.');
     nota('Impuesto a la renta', d.supuestos ? (REGIMEN[d.supuestos.regimen] || d.supuestos.regimen) + ', ' + num(d.supuestos.tasa_renta, 2) + ' %' + (d.supuestos.regimen === 'rer' ? ' de las ventas.' : ' de la utilidad antes de impuestos (nada si hay pérdida).') + aprox(d.supuestos) : 'Falta el régimen tributario en Configurar.');
     nota('Capital inicial', 'Patrimonio al 1 de enero guardado en Configurar (banco y activos, sin deudas).' + (q.inicial_aproximado ? ' Aproximado.' : ''));
-    nota('Diferencia por aclarar', 'Lo que los registros no explican: café en stock al 1 de enero, aportes o ventas sin registrar, retiros en efectivo para la finca sin gasto, activos sin pago registrado. No se esconde ni se fuerza a cero.');
+    nota('Diferencias por aclarar', 'Lo que los registros no explican: café en stock al 1 de enero, cobros del banco sin pago en la app (cobros de 2025 o ventas sin registrar), retiros en efectivo para la finca sin gasto, activos sin pago registrado. No se esconden, no se fuerzan a cero y no se meten en el patrimonio ni en el flujo de efectivo: se muestran debajo de cada estado, en su conciliación, hasta que se expliquen.');
     box.append(ol); c.append(box);
   }
 

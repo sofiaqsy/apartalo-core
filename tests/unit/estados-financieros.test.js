@@ -88,7 +88,10 @@ describe('the three statements', () => {
     expect(b.pasivos.total).toBe(80 + 101.5);
     expect(b.patrimonio.proyectos_familia).toBeUndefined();
     const explained = 2000 + 200 + 913.5 - 30;
-    expect(b.patrimonio.diferencia_por_aclarar).toBe(round2(b.patrimonio.total - explained));
+    expect(b.patrimonio.total).toBe(round2(explained));
+    expect(b.patrimonio.diferencia_por_aclarar).toBeUndefined();
+    expect(b.total_pasivo_patrimonio).toBe(round2(b.pasivos.total + explained));
+    expect(b.diferencia_por_aclarar).toBe(round2(b.activos.total - b.total_pasivo_patrimonio));
     expect(s.en_curso).toBe(true);
   });
 
@@ -102,6 +105,8 @@ describe('the three statements', () => {
     expect(f.cambio_banco).toBe(400);
     expect(f.banco_inicio).toBe(1100);
     expect(f.diferencia_por_aclarar).toBe(round2(400 - (f.operativo + f.inversion + f.financiamiento)));
+    expect(f.efectivo_final_registros).toBe(round2(f.banco_inicio + f.cambio_calculado));
+    expect(f.diferencia_por_aclarar).toBe(round2(f.banco_fin - f.efectivo_final_registros));
   });
 
   test('without today\'s position the balance says so', () => {

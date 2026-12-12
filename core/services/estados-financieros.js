@@ -18,7 +18,9 @@
 //      lots never go down when coffee is sold, so the number is not real.
 //   5. The opening balance at 1 Jan is the owners' opening equity (Configurar): bank and assets, no debts. Customers'
 //      debts, advances and coffee stock at that date were not recorded, so they start from 0 (marked).
-// Anything that does not add up is shown as "Diferencia por aclarar", never hidden or forced to zero.
+// Anything that does not add up is shown as "Diferencia por aclarar", never hidden or forced to zero, and (GM, 12 Dec
+// 2026, "Yes, move it") never inside equity or the cash flow: equity and the cash flow carry only what the records
+// explain, and each difference is a reconciliation below its statement.
 
 const { taxFor } = require('./costo-lote');
 
@@ -136,7 +138,6 @@ function statements(year, posicion, data, calc) {
   const retiros = sum((data.withdrawals || []).filter((w) => w.status !== 'cancelled' && between(w.withdrawal_date, ini, corte)), (w) => w.amount);
   const utilidadAnio = utilidadNeta !== null ? utilidadNeta : uai;
   const patrimonioExplicado = n0(eq && eq.total) + aportes + utilidadAnio - retiros;
-  const patrimonio = activos - pasivos;
   const balance = {
     fecha: corte,
     activos: { banco: round(banco), por_cobrar: porCobrar === null ? null : round(porCobrar), adelantos: adelantos === null ? null : round(adelantos),
@@ -147,8 +148,10 @@ function statements(year, posicion, data, calc) {
       no_corrientes: round(n0(activosFijos) + obras), total: round(activos) },
     pasivos: { por_pagar: porPagar === null ? null : round(porPagar), impuesto_renta: round(impuestoPorPagar), prestamos: round(prestamos), total: round(pasivos) },
     patrimonio: { inicial: eq ? round(eq.total) : null, inicial_aproximado: !!(eq && eq.aproximado), aportes: round(aportes),
-      utilidad_anio: round(utilidadAnio), retiros: round(retiros),
-      diferencia_por_aclarar: round(patrimonio - patrimonioExplicado), total: round(patrimonio) },
+      utilidad_anio: round(utilidadAnio), retiros: round(retiros), total: round(patrimonioExplicado) },
+    total_pasivo_patrimonio: round(pasivos + patrimonioExplicado),
+    // Below the statement, not inside it: assets that liabilities and recorded equity do not explain.
+    diferencia_por_aclarar: round(activos - pasivos - patrimonioExplicado),
     capital_de_trabajo: hayPosicion ? round(activosCorrientes - pasivos) : null,
     sin_posicion: !hayPosicion,
   };
@@ -173,7 +176,9 @@ function statements(year, posicion, data, calc) {
     aportes: round(aportes), retiros: round(-retiros),
     financiamiento: round(financiamiento),
     cambio_calculado: round(cambioCalculado),
-    banco_inicio: banco === null ? null : round(banco - cambioBanco), banco_fin: round(banco), cambio_banco: round(cambioBanco),
+    banco_inicio: banco === null ? null : round(banco - cambioBanco),
+    efectivo_final_registros: banco === null ? null : round(banco - cambioBanco + cambioCalculado),
+    banco_fin: round(banco), cambio_banco: round(cambioBanco),
     diferencia_por_aclarar: round(cambioBanco - cambioCalculado),
   };
 
