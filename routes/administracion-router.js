@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
+const estados = require('../core/services/estados-financieros');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
 // Money forms never ask for the operation number: the bank file fills it in when it matches the payment
@@ -741,6 +742,32 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
       return res.json(calc ? costoLote.healthYear(r.data, calc) : r.data);
+    } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Estados financieros (General Manager, 12 Dec 2026: "create a section there, remember all the business rules
+  // formulas in the code"): estado de resultados, balance general and flujo de efectivo of a year, as the CFI Amazon
+  // case. The rules are in core/services/estados-financieros.js. ?anio=2026 (default this year). Owners only.
+  router.get('/:businessId/finanzas/estados', async (req, res) => {
+    const anio = typeof req.query.anio === 'string' && req.query.anio ? Number(req.query.anio) : null;
+    if (anio !== null && !(Number.isInteger(anio) && anio >= 2000 && anio <= 2100)) return res.status(400).json({ error: 'Elige un año como 2026.' });
+    try {
+      const r = await db(req, 'rpc/finance_health_year_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_year: anio } });
+      if (!r.ok) return sendDbError(res, r);
+      if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven los estados financieros.' });
+      const datos = await datosCostos(req);
+      if (!datos) return res.status(503).json({ error: 'Los estados financieros no están configurados en el servidor.' });
+      const calc = costoLote.costCalculator(datos, { today: costoLote.todayLima() });
+      const year = costoLote.healthYear(r.data, calc);
+      // Por cobrar, por pagar and adelantos exist only for today (Salud → Mes of this month).
+      let posicion = null;
+      if (String(year.anio) === calc.today.slice(0, 4)) {
+        const m = await db(req, 'rpc/finance_health_v1', { method: 'POST', body: { p_business_id: req.admin.farmId, p_month: null } });
+        posicion = (m.ok && m.data && m.data.posicion) || null;
+      }
+      return res.json({ ...estados.statements(year, posicion, datos, calc), supuestos: year.supuestos || null });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }

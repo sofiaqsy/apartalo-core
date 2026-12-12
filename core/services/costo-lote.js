@@ -366,7 +366,11 @@ const SOURCES = {
   roles: (f) => `staff_cost_roles?business_id=eq.${f}&select=id,party_id,bucket,set_at`,
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
   assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
-  loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,interest,status`,
+  loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,principal,interest,status`,
+  // For the Estados financieros (estados-financieros.js): parchment in stock, owners' withdrawals and loans.
+  parchment: (f) => `lot_stock?business_id=eq.${f}&coffee_state=eq.parchment&status=eq.active&select=id,kg_now`,
+  withdrawals: (f) => `owner_withdrawals?business_id=eq.${f}&select=id,withdrawal_date,amount,status`,
+  loans: (f) => `loans?business_id=eq.${f}&select=id,amount,start_date,status`,
   assumptions: (f) => `finance_assumptions?business_id=eq.${f}&select=id,regimen,tasa_renta,multiplo,aproximado,notes,set_at`,
   equity: (f) => `opening_equity?business_id=eq.${f}&select=id,opening_date,capital,retained_earnings,notes,set_at`,
 };

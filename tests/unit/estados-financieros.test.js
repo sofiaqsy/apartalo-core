@@ -1,0 +1,111 @@
+// Estados financieros: the business rules (General Manager, 12 Dec 2026: "remember all the business rules formulas
+// in the code").
+const ef = require('../../core/services/estados-financieros');
+
+const gasto = (o) => ({ status: 'recorded', is_investment: false, cost_centre: 'coffee', expense_date: '2026-03-10', amount: 100, ...o });
+
+describe('family and company gastos', () => {
+  test('a farm gasto is the cost of the family coffee; a farm or venue investment is a family project', () => {
+    expect(ef.isFarmCost(gasto({ cost_centre: 'farm' }))).toBe(true);
+    expect(ef.isFarmCost(gasto({ cost_centre: 'farm', is_investment: true }))).toBe(false);
+    expect(ef.isFarmCost(gasto({ cost_centre: 'farm', status: 'cancelled' }))).toBe(false);
+    expect(ef.isFamilyProject(gasto({ cost_centre: 'venue', is_investment: true }))).toBe(true);
+    expect(ef.isFamilyProject(gasto({ cost_centre: 'farm', is_investment: true }))).toBe(true);
+    expect(ef.isFamilyProject(gasto({ cost_centre: 'coffee', is_investment: true }))).toBe(false);
+    expect(ef.isCompanyInvestment(gasto({ cost_centre: 'coffee', is_investment: true }))).toBe(true);
+  });
+});
+
+describe('parchment price', () => {
+  const data = {
+    history: [{ coffee_state: 'parchment', kg: 100, total: 1600, purchase_date: '2026-11-20' },
+      { coffee_state: 'parchment', kg: 100, total: 1000, purchase_date: '2026-03-01' },
+      { coffee_state: 'cherry', kg: 100, total: 300, purchase_date: '2026-11-20' }],
+    purchases: [{ coffee_state: 'parchment', kg: 100, total: 2000, purchase_date: '2026-12-01' }],
+  };
+  test('the parchment of the 90 days before, old sheet and app together', () => {
+    expect(ef.parchmentPricePerKg(data, '2026-12-12')).toBe(18);
+  });
+  test('all the parchment when none was bought in those days; null without any', () => {
+    expect(ef.parchmentPricePerKg(data, '2026-03-05')).toBe(10);
+    expect(ef.parchmentPricePerKg({}, '2026-12-12')).toBeNull();
+  });
+});
+
+describe('the three statements', () => {
+  const year = {
+    anio: 2026, efectivo: 1500,
+    meses: [
+      { mes: '2026-01-01', ventas: 500, aportes: 0, entro: 400, salio: 300 },
+      { mes: '2026-02-01', ventas: 1000, aportes: 200, entro: 1200, salio: 900 },
+    ],
+    costos_meses: [
+      { costo_ventas: null, gastos_al_costo: 0, depreciacion: 5, intereses: 0 },
+      { costo_ventas: 400, gastos_al_costo: 60, depreciacion: 10, intereses: 0 },
+    ],
+  };
+  const data = {
+    expenses: [gasto({ cost_centre: 'farm', expense_date: '2026-02-05', amount: 120 }),
+      gasto({ cost_centre: 'coffee', expense_date: '2026-02-05', amount: 300 }),
+      gasto({ cost_centre: 'coffee', expense_date: '2026-02-05', amount: 50, status: 'cancelled' }),
+      gasto({ cost_centre: 'venue', is_investment: true, expense_date: '2026-02-06', amount: 700 }),
+      gasto({ cost_centre: 'coffee', is_investment: true, expense_date: '2026-02-07', amount: 90 })],
+    parchment: [{ kg_now: 10 }],
+    history: [{ coffee_state: 'parchment', kg: 10, total: 150, purchase_date: '2026-02-01' },
+      { coffee_state: 'parchment', kg: 5, total: 999, purchase_date: '2025-10-01' }],
+    purchases: [{ coffee_state: 'parchment', kg: 30, total: 450, purchase_date: '2026-02-10' }],
+    withdrawals: [{ withdrawal_date: '2026-02-10', amount: 30, status: 'recorded' }],
+  };
+  const calc = {
+    today: '2026-02-20',
+    lotCosts: () => [{ current_kg: 20, cost_per_kg: 20 }, { current_kg: 5, cost_per_kg: null }],
+    fixedAssetsValue: () => 1000,
+    equity: { total: 2000, aproximado: true },
+    assumptions: { regimen: 'mype', tasa_renta: 10 },
+  };
+  const s = ef.statements(year, { por_cobrar: 300, adelantos_abiertos: 50, por_pagar: 80 }, data, calc);
+
+  test('income statement on a cost basis: each sol paid for coffee counts once', () => {
+    const r = s.resultados;
+    expect(r.ventas).toBe(1500);
+    expect(r.cafe_comprado).toBe(600); // this year's compras only, sheet and app
+    expect(r.costo_cafe_familia).toBe(120);
+    expect(r.cafe_final).toBe(-(400 + 150)); // green 20 kg × 20 + parchment 10 kg × 15
+    expect(r.costo_ventas).toBe(600 + 60 + 120 - 550);
+    expect(r.utilidad_bruta).toBe(1500 - 230);
+    expect(r.gastos_operativos).toBe(420 - 60 - 120);
+    expect(r.ebitda).toBe(1270 - 240);
+    expect(r.depreciacion).toBe(15);
+    expect(r.impuesto_renta).toBe(101.5);
+    expect(r.utilidad_neta).toBe(913.5);
+  });
+
+  test('balance: coffee at cost, family projects out of the assets, the gap shown', () => {
+    const b = s.balance;
+    expect(b.activos.cafe_verde_sin_costo_kg).toBe(5);
+    expect(b.activos.total).toBe(1500 + 300 + 50 + 400 + 150 + 1000);
+    expect(b.pasivos.total).toBe(80 + 101.5);
+    expect(b.patrimonio.proyectos_familia).toBe(700);
+    const explained = 2000 + 200 + 913.5 - 30 - 700;
+    expect(b.patrimonio.diferencia_por_aclarar).toBe(round2(b.patrimonio.total - explained));
+    expect(s.en_curso).toBe(true);
+  });
+
+  test('cash flow: from the profit to the bank, and the gap with the real bank', () => {
+    const f = s.flujo;
+    expect(f.operativo).toBe(round2(913.5 + 15 + 101.5 - 300 - 50 - 550 + 80));
+    expect(f.inversion).toBe(-90);
+    expect(f.financiamiento).toBe(200 - 30 - 700);
+    expect(f.cambio_banco).toBe(400);
+    expect(f.banco_inicio).toBe(1100);
+    expect(f.diferencia_por_aclarar).toBe(round2(400 - (f.operativo + f.inversion + f.financiamiento)));
+  });
+
+  test('without today\'s position the balance says so', () => {
+    const t = ef.statements(year, null, data, calc);
+    expect(t.balance.sin_posicion).toBe(true);
+    expect(t.balance.activos.por_cobrar).toBeNull();
+  });
+});
+
+function round2(v) { return Math.round(v * 100) / 100; }
