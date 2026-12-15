@@ -17,7 +17,8 @@
 //      parchment price ÷ 0.8 × 0.8 (that is, the parchment price per kg). Roasted coffee in stock is not counted: its
 //      lots never go down when coffee is sold, so the number is not real.
 //   5. The opening balance at 1 Jan is the owners' opening equity (Configurar): bank and assets, no debts. Customers'
-//      debts, advances and coffee stock at that date were not recorded, so they start from 0 (marked).
+//      debts, advances and coffee stock at that date were not recorded, so they start from 0 (marked). Of 2026 the GM
+//      said (15 Dec 2026) that the coffee in stock on 1 January was "almost nothing", so 0 is right for that year.
 //   6. (15 Dec 2026, "read just about the real accounts", "the ingresos") 'ventas' is the money that entered the bank,
 //      without owners' contributions and loans (ingresos-banco.js). A pedido not paid yet is not income, so what
 //      customers owe is not an asset here: it is sent apart (por_cobrar_fuera), only as information.
@@ -125,14 +126,19 @@ function resultadosDelAnio(year, data, calc) {
 // Salud → Año: healthYear's answer with the year's cost and profit of resultadosDelAnio. The months keep their own
 // estimate (kg sold × cost per kg), because the stock at the end of each month is not known, so they do not add up to the
 // year. A year without compras has no cost: never an invented one.
-function yearWithStatements(year, data, calc) {
+// `salio_sin_registro`: the money that left the bank and no record explains (Estados, Conciliación del efectivo). If it
+// was a cost, the profit is that much lower, so the page says it (GM, 15 Dec 2026: "Yes, change it"). Under S/ 1,000 it is
+// not worth a warning. It needs `posicion` (por pagar and adelantos, known only for today): without it, null.
+const AVISO_DESDE = 1000;
+function yearWithStatements(year, data, calc, posicion = null) {
   const x = resultadosDelAnio(year, data, calc), q = x.resultados, k = year.costos || {}, a = calc.assumptions;
   const base = { kg_vendidos: k.kg_vendidos, activos: k.activos };
   if (!(q.cafe_comprado > 0)) return { ...year, costos: { ...base, costo_ventas: null } };
+  const falta = posicion ? -n0(statements(year, posicion, data, calc).flujo.diferencia_por_aclarar) : null;
   const activos = n0(k.activos && k.activos.total), de = (v, total) => (v !== null && total > 0 ? round(100 * v / total, 1) : null);
   return { ...year, costos: { ...base, costo_ventas: q.costo_ventas, ventas: q.ventas,
     costo_partes: { compras: q.cafe_comprado, finca: q.costo_cafe_familia, gastos_al_costo: q.gastos_al_costo, queda_verde: round(x.verde), queda_pergamino: round(n0(x.pergamino)) },
-    falta_cafe_inicial: !(q.cafe_inicial > 0), // decision 5: the coffee of 1 January is not recorded, so the profit is too high
+    salio_sin_registro: falta !== null && falta >= AVISO_DESDE ? round(falta) : null,
     utilidad_bruta: q.utilidad_bruta, margen_bruto: q.margen_bruto, gastos_operativos_netos: q.gastos_operativos, ebitda: q.ebitda, margen_ebitda: q.margen_ebitda,
     depreciacion: q.depreciacion, intereses: q.intereses, utilidad_operativa: q.utilidad_operativa, margen_operativo: q.margen_operativo,
     utilidad_antes_impuestos: q.utilidad_antes_impuestos, roa_antes_impuestos: de(q.utilidad_antes_impuestos, activos),

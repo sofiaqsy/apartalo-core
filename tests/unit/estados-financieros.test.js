@@ -112,7 +112,7 @@ describe('the three statements', () => {
   });
 
   // General Manager, 15 Dec 2026: Año calculates the cost "the same way" as Estados.
-  test('Año shows the same cost and profit as the income statement, and says the coffee of 1 January is missing', () => {
+  test('Año shows the same cost and profit as the income statement, and nothing about the bank without today\'s position', () => {
     const k = ef.yearWithStatements({ ...year, costos: { kg_vendidos: 7, costo_ventas: 1, activos: { total: 1000 } } }, data, calc).costos, r = s.resultados;
     for (const c of ['ventas', 'costo_ventas', 'utilidad_bruta', 'margen_bruto', 'ebitda', 'depreciacion', 'utilidad_operativa', 'utilidad_antes_impuestos']) expect([c, k[c]]).toEqual([c, r[c]]);
     if (r.utilidad_neta !== null) expect(k.utilidad_neta).toBe(r.utilidad_neta);
@@ -120,8 +120,20 @@ describe('the three statements', () => {
     const p = k.costo_partes;
     expect(p.compras + p.finca + p.gastos_al_costo - p.queda_verde - p.queda_pergamino).toBeCloseTo(k.costo_ventas, 2);
     expect(p.finca).toBe(120); // the farm's coffee costs its gastos, not a market price too
-    expect(k.falta_cafe_inicial).toBe(true);
+    expect(k.salio_sin_registro).toBeNull();
     expect(k.kg_vendidos).toBe(7);
+  });
+  test('the money that left the bank without a record is said from S/ 1,000, and never when money is left over', () => {
+    const pos = { por_cobrar: 300, adelantos_abiertos: 50, por_pagar: 80 };
+    const con = extra => {
+      const y = { ...year, meses: year.meses.map((m, i) => (i ? { ...m, salio: m.salio + extra } : m)) };
+      const falta = -ef.statements(y, pos, data, calc).flujo.diferencia_por_aclarar;
+      return [falta, ef.yearWithStatements(y, data, calc, pos).costos.salio_sin_registro];
+    };
+    const base = con(0)[0];
+    expect(con(5000 - base)).toEqual([5000, 5000]);
+    expect(con(999 - base)[1]).toBeNull();
+    expect(con(-5000 - base)[1]).toBeNull();
   });
   test('a year without compras has no cost or profit, never an invented one', () => {
     const k = ef.yearWithStatements({ ...year, anio: 2025, costos: { kg_vendidos: 0 } }, { ...data, history: [], purchases: [] }, calc).costos;

@@ -750,7 +750,7 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
       const anioBanco = comprasCafe.yearWithHistory(ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []), calc ? calc.history : []);
-      const year = calc ? estados.yearWithStatements(costoLote.healthYear(anioBanco, calc), calc.datos, calc) : anioBanco;
+      const year = calc ? estados.yearWithStatements(costoLote.healthYear(anioBanco, calc), calc.datos, calc, await posicionDeHoy(req, anioBanco.anio, calc)) : anioBanco;
       // What is inside each result (detalle-anio.js). It is only a help: without it the page still shows the results.
       let detalle = null;
       try {
@@ -793,12 +793,7 @@ function createAdministracionRouter({
       if (!datos) return res.status(503).json({ error: 'Los estados financieros no están configurados en el servidor.' });
       const calc = costoLote.costCalculator(datos, { today: costoLote.todayLima() });
       const year = costoLote.healthYear(ingresosBanco.yearFromBank(r.data, calc.loans), calc);
-      // Por cobrar, por pagar and adelantos exist only for today (Salud → Mes of this month).
-      let posicion = null;
-      if (String(year.anio) === calc.today.slice(0, 4)) {
-        const m = await db(req, 'rpc/finance_health_v1', { method: 'POST', body: { p_business_id: req.admin.farmId, p_month: null } });
-        posicion = (m.ok && m.data && m.data.posicion) || null;
-      }
+      const posicion = await posicionDeHoy(req, year.anio, calc);
       return res.json({ ...estados.statements(year, posicion, datos, calc), supuestos: year.supuestos || null });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
@@ -815,6 +810,12 @@ function createAdministracionRouter({
   async function datosCostos(req) {
     if (!serviceKey()) return null;
     return costoLote.loadData(req.admin.farmId, { fetchImpl, url: supabaseUrl(), key: serviceKey() });
+  }
+  // Por cobrar, por pagar and adelantos exist only for today (Salud → Mes of this month): null for another year.
+  async function posicionDeHoy(req, anio, calc) {
+    if (String(anio) !== calc.today.slice(0, 4)) return null;
+    const m = await db(req, 'rpc/finance_health_v1', { method: 'POST', body: { p_business_id: req.admin.farmId, p_month: null } });
+    return (m.ok && m.data && m.data.posicion) || null;
   }
   // For Año and Mes: when the costs can't be read, the page still shows the rest (without the costs).
   async function calculadoraCostos(req) {
