@@ -64,6 +64,7 @@
   table.meses { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 12px; overflow: hidden; }
   table.meses th, table.meses td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
   table.meses th { color: var(--muted); font-weight: 500; border-top: 0; }
+  table.meses tr.tot td { font-weight: 700; border-top: 2px solid var(--muted); }
   table.meses td:first-child, table.meses th:first-child { text-align: left; }
   .scroll { overflow-x: auto; }
   form.cfg { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 12px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
@@ -465,7 +466,7 @@
     c.append(grupo('Resultado del año', resultados));
     // Month by month: the trend of the year.
     // Entró and Salió (the bank) come first, so they are always in view, and there is no Ingresos column (General Manager, 15 Dec 2026).
-    c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'Entró y Salió son los totales del banco. Entró incluye los aportes de los dueños; el margen bruto se calcula sin ellos. El costo de ventas no es dinero que salió ese mes: es una estimación (kg vendidos × costo por kg), y los meses no suman el costo del año.'));
+    c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'Entró y Salió son los totales del banco. Entró incluye los aportes de los dueños; el margen bruto se calcula sin ellos. El costo de ventas no es dinero que salió ese mes: es una estimación (kg vendidos × costo por kg), y los meses no suman el costo del año: el total muestra el costo del año, el mismo de arriba.'));
     var box = el('div', 'scroll'), tb = el('table', 'meses'), head = el('tr');
     ['Mes', 'Entró', 'Salió', 'Compras', 'Gastos', 'Costo de ventas', 'Margen bruto', ''].forEach(function (h) { head.append(el('th', '', h)); });
     tb.append(head);
@@ -480,6 +481,11 @@
       var tda = el('td'); tda.append(ver); tr.append(tda);
       tb.append(tr);
     });
+    // The year's totals, from the server (General Manager, 15 Dec 2026). The cost is the one of the year, not the sum of the estimates.
+    var tot = el('tr', 'tot');
+    ['Total ' + d.anio, soles(t.entro), soles(t.salio), soles(t.compras), soles(t.gastos_operativos), soles(k.costo_ventas), pct(k.margen_bruto), '']
+      .forEach(function (v) { tot.append(el('td', '', v)); });
+    tb.append(tot);
     box.append(tb); c.append(box);
   }
 
