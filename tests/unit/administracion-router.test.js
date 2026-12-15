@@ -778,6 +778,21 @@ describe('compras list and detail', () => {
     expect(fetchImpl.mock.calls.length).toBe(n);
     await new Promise(res => server.close(res));
   });
+  test('Comercialización, Por identificar: the bank money in with no match, owners only', async () => {
+    let dueno = true;
+    const { server, fetchImpl } = await servidor(['commercial'], url => {
+      if (url.endsWith('rpc/is_owner')) return reply(200, dueno);
+      if (url.includes('/accounts?')) return reply(200, [{ id: 'AC-01', name: 'BCP', opening_date: '2026-01-01' }]);
+      return reply(200, [{ id: 9, movement_date: '2026-12-10', description: 'TRAN', amount: 350, operation_number: null, account_id: 'AC-01' }]);
+    });
+    const ruta = '/api/administracion/BIZ-002/comercial/por-identificar';
+    expect((await call(server, ruta, { token: 't', method: 'GET' })).body).toMatchObject({ hayMas: false, filas: [{ movimiento: 9, monto: 350 }] });
+    dueno = false;
+    const n = fetchImpl.mock.calls.length;
+    expect((await call(server, ruta, { token: 't', method: 'GET' })).status).toBe(403);
+    expect(fetchImpl.mock.calls.slice(n).some(c => c[0].includes('bank_movements'))).toBe(false);
+    await new Promise(res => server.close(res));
+  });
   test('Conciliar manualmente: the detail offers it, the list and the match answer, and bad input never reaches the database', async () => {
     const { server, fetchImpl } = await servidor(['finance'], (url, opts) => {
       if (url.includes('bank_movement_detail_v9')) return reply(200, { id: 7, monto: -500, fecha: '2026-12-12', estado: 'Falta en la app', sugerencias: [] });

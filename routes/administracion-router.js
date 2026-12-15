@@ -16,6 +16,7 @@ const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
+const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
 const { crearConciliacionManual, ErrorConciliar, admiteManual, CIERRES } = require('../core/services/conciliacion-manual');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
@@ -1234,6 +1235,19 @@ function createAdministracionRouter({
       }
       return res.json({ ...r.data, pagos: pagos.map(p => (porId[p.pedido_id] ? { ...p, pedido: porId[p.pedido_id] } : p)) });
     } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Comercialización, Por identificar (General Manager, 15 Dec 2026, in place of the Vendedores tab): the money that came
+  // into the bank with no match. Owners only, because it is the bank's money; each line opens its Movimientos detail.
+  router.get('/:businessId/comercial/por-identificar', async (req, res) => {
+    try {
+      if (!(await esDueno(req))) return res.status(403).json({ error: 'Solo los dueños ven los ingresos del banco.' });
+      return res.json(await ingresosPorIdentificar({
+        db: path => db(req, path), farmId: req.admin.farmId, offset: Math.max(parseInt(req.query.offset, 10) || 0, 0) }));
+    } catch (err) {
+      if (err.respuesta) return sendDbError(res, err.respuesta);
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
   });
