@@ -5,7 +5,7 @@ const year = {
   anio: 2026, hasta: '2026-12-15', supuestos: { regimen: 'mype', tasa_renta: 10, multiplo: 4 }, patrimonio: { capital: 800, resultados: 200, total: 1000 },
   total: { ventas: 900, aportes: 100, prestamos_recibidos: 0, compras: 300, gastos_operativos: 150, inversiones: 70, flujo_operativo: 370, flujo_libre: 300, kg_verde_tostado: 100, kg_tostado: 82 },
   meses: [{ entro: 400, salio: 200 }, { entro: 600, salio: 400 }],
-  costos: { costo_ventas: 210, ventas: 900, costo_partes: { compras: 300, finca: 90, gastos_al_costo: 20, queda_verde: 150, queda_pergamino: 50 }, utilidad_bruta: 690, ebitda: 650, depreciacion: 40, utilidad_operativa: 610, intereses: 0, utilidad_antes_impuestos: 610,
+  costos: { costo_ventas: 210, ventas: 900, costo_partes: { compras: 300, finca: 90, gastos_al_costo: 20, queda_verde: 200 }, utilidad_bruta: 690, ebitda: 650, depreciacion: 40, utilidad_operativa: 610, intereses: 0, utilidad_antes_impuestos: 610,
     impuesto_renta: 61, utilidad_neta: 549, valor_empresa: 2600, activos: { total: 500, banco: 100, cafe_verde: 150, activos_fijos: 250 } },
 };
 const datos = {
@@ -24,7 +24,7 @@ test('every detail in soles adds up to its result', () => {
     expect([clave, total(d[clave])]).toEqual([clave, v]);
     expect(d[clave].some(x => x.nombre === 'Sin detalle')).toBe(false);
   }
-  expect(d.costo_ventas.map(x => x.monto)).toEqual([300, 90, 20, -150, -50]);
+  expect(d.costo_ventas.map(x => x.monto)).toEqual([300, 90, 20, -200]);
   expect(Object.is(d.utilidad_antes_impuestos[1].monto, 0)).toBe(true);
 });
 

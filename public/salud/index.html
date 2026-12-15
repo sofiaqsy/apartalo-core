@@ -467,7 +467,7 @@
         explica: num(t.kg_verde_tostado, 1) + ' kg verde → ' + num(t.kg_tostado, 1) + ' kg tostado en el año.', formula: 'Kg tostados ÷ kg verdes × 100.' },
       { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), explica: 'Lo que costó el café vendido (' + num(k.kg_vendidos, 1) + ' kg en los pedidos). Es el mismo cálculo que en Estados.' +
           (aviso ? ' Ojo: ' + soles(k.salio_sin_registro) + ' salieron del banco sin registro; lo que fue café falta aquí. El detalle está en Estados, Conciliación del efectivo.' : ''),
-        formula: 'Compras de café + gastos de la finca + gastos que van al café − café verde y pergamino que quedan.' },
+        formula: 'Compras de café + gastos de la finca + gastos que van al café − café verde que queda.' },
       { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta == null || aviso ? '' : (k.utilidad_bruta >= 0 ? 'g' : 'r'),
         explica: 'Ingresos del año − costo de ventas.' + aviso, formula: 'Ingresos − Costo de ventas.' },
       { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: aviso ? '' : luzMargen(k.margen_bruto), explica: 'De cada S/ 100 que entraron, cuánto queda después del café.' + aviso,
@@ -911,7 +911,6 @@
       { t: 'Efectivo (banco)', v: a.banco, i: 2 },
       { t: 'Anticipos a proveedores', v: a.adelantos, i: 2, falta: a.adelantos == null },
       { t: 'Inventario de café verde', v: a.cafe_verde, n: 4, i: 2 },
-      { t: 'Inventario de café pergamino', v: a.cafe_pergamino, n: 4, i: 2, falta: a.cafe_pergamino == null },
       { t: 'Total activo corriente', v: a.corrientes, k: 's', i: 1 },
       { t: 'Activo no corriente', k: 'h', i: 1 },
       { t: 'Inmuebles, maquinaria y equipo, neto', v: a.activos_fijos, n: 6, i: 2 },
@@ -983,7 +982,7 @@
       li.append(t); ol.append(li);
     })();
     nota('Finca y construcción', 'El café de la finca es de la familia: los gastos de la finca son su precio (GM, 12 dic 2026). La construcción del local, la carretera y la despulpadora se pagaron desde el banco de la empresa a proveedores, y es una sola empresa: no se toman como dinero entregado a la familia. Se muestran aparte, sin depreciar, hasta que la contadora decida si son un activo de la empresa (obra en curso), una cuenta por cobrar a la familia o un retiro de los dueños. Esa decisión no cambia la utilidad.');
-    nota('Inventario de café', num(a.cafe_verde_kg, 1) + ' kg de café verde al costo de cada lote' + (a.cafe_verde_sin_costo_kg > 0 ? ' (' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran)' : '') + ', y ' + num(a.cafe_pergamino_kg, 1) + ' kg de pergamino a ' + soles(a.precio_pergamino_kg) + ' por kg (precio de los 90 días antes). El café tostado no se cuenta: sus lotes no bajan al vender. El inventario del 1 de enero no se registró y cuenta como 0.');
+    nota('Inventario de café', num(a.cafe_verde_kg, 1) + ' kg de café verde al costo de cada lote' + (a.cafe_verde_sin_costo_kg > 0 ? ' (' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran)' : '') + '. El pergamino no se cuenta aparte: cada compra pasa a café verde (80 %). El café tostado no se cuenta: sus lotes no bajan al vender. El inventario del 1 de enero no se registró y cuenta como 0.');
     nota('Gastos operativos', 'Gastos del año sin inversiones, menos los gastos de producción del café y los costos de la finca. Incluye los sueldos de los dueños (la mensualidad es sueldo).');
     nota('Inmuebles, maquinaria y equipo', 'Tostadora, camioneta, secadora y piladora (Configurar). Depreciación: (costo − valor final) ÷ (años de uso × 12) por cada mes.');
     nota('Impuesto a la renta', d.supuestos ? (REGIMEN[d.supuestos.regimen] || d.supuestos.regimen) + ', ' + num(d.supuestos.tasa_renta, 2) + ' %' + (d.supuestos.regimen === 'rer' ? ' de los ingresos.' : ' de la utilidad antes de impuestos (nada si hay pérdida).') + aprox(d.supuestos) : 'Falta el régimen tributario en Configurar.');
