@@ -93,6 +93,7 @@
   table.ef tr.x td { color: var(--orange); }
   table.ef td.i1 { padding-left: 22px; } table.ef td.i2 { padding-left: 40px; }
   table.mov tr.h td { text-transform: none; font-size: 14px; border-top: 1px solid var(--line); }
+  table.mov .est { font-size: 12px; font-weight: 600; } table.mov .est.g { color: var(--green); } table.mov .est.o { color: var(--orange); }
   table.mov .e { font-size: 12px; color: var(--muted); }
   ol.notas { font-size: 13px; color: var(--ink); padding-left: 22px; margin: 8px 0 0; }
   ol.notas li { margin: 0 0 8px; } ol.notas b { font-weight: 600; }
@@ -476,6 +477,7 @@
         d.filas.filter(function (f) { return f.categoria === g.categoria && (f.monto > 0) === (s[0] === 'entro'); }).forEach(function (f) {
           var fila = el('tr'), td = el('td', 'i1');
           td.append(el('div', '', fecha(f.fecha) + ' · ' + (f.detalle || f.banco)));
+          if (f.estado) td.append(el('div', 'est ' + (f.estado === 'Cerrado' ? 'g' : 'o'), f.adelanto + ' · ' + f.estado + (f.queda > 0 ? ' · quedan ' + soles(f.queda) : '')));
           if (f.detalle) td.append(el('div', 'e', f.banco));
           fila.append(td, el('td', 'v', soles(Math.abs(f.monto)))); t.append(fila);
         });

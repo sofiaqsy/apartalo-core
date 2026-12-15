@@ -53,3 +53,19 @@ test('a payment for several gastos names each one', async () => {
   const r = await mm.movimientosMes({ db: async p => ({ ok: true, data: tablas[p.split('?')[0]] || [] }), farmId: 'f', mes: '2026-11' });
   expect(r.filas[0]).toMatchObject({ categoria: 'Varios gastos', detalle: 'Agro · Insumos (abono) + Transporte' });
 });
+
+describe('adelantos: closed or open today', () => {
+  test('closed when nothing is left; open says how much; a cancelled one has no state', () => {
+    expect(mm.estadoAdelanto({ id: 'ADV-016', open_balance: '0.00' })).toEqual({ adelanto: 'ADV-016', estado: 'Cerrado', queda: 0 });
+    expect(mm.estadoAdelanto({ id: 'ADV-013', open_balance: '350.00' })).toEqual({ adelanto: 'ADV-013', estado: 'Abierto', queda: 350 });
+    expect(mm.estadoAdelanto(undefined)).toBeNull();
+  });
+  test('found through the part the payment paid; other lines have no state', async () => {
+    const tablas = { bank_movements: [linea({ id: 1, amount: -350 }), linea({ id: 2 })],
+      payments: [{ id: 'PY-1', bank_movement_id: 1, kind: 'advance', advance_part_id: 7 }, { id: 'PY-2', bank_movement_id: 2, kind: 'purchase' }],
+      advance_parts: [{ id: 7, advance_id: 'ADV-013' }], advance_balances: [{ id: 'ADV-013', open_balance: 350 }] };
+    const r = await mm.movimientosMes({ db: async p => ({ ok: true, data: tablas[p.split('?')[0]] || [] }), farmId: 'f', mes: '2026-11' });
+    expect(r.filas[0]).toMatchObject({ categoria: 'Adelanto a proveedor', adelanto: 'ADV-013', estado: 'Abierto', queda: 350 });
+    expect(r.filas[1].estado).toBeUndefined();
+  });
+});

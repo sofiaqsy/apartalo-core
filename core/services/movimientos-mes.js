@@ -8,6 +8,8 @@
  *    to Caja, a pedido or the owners' contribution. The bank's own charges say so by their text.
  *  - One payment can cover several gastos (kind 'pay', expense_settlements, fincas 0101): their category when all are
  *    the same, otherwise 'Varios gastos' with each one in the detail.
+ *  - An adelanto says if it is closed or open today, with what is left (GM, 15 Dec 2026, "Yes, add it"): closed when
+ *    nothing is left after the coffee and the money returned (advance_balances, the same as Compras → Adelantos).
  *  - A line without a match is never guessed: "por identificar". The lines of January to October 2026 were saved only as
  *    history, with no link to a record: "Historia, sin categoría".
  * `db(path)` reads fincas with the person's own login; the route checks the owner first.
@@ -41,6 +43,13 @@ function categoria(m, { pago, gasto, aporte, partes = [] } = {}) {
   if (m.match_status === 'ignored') return 'Historia, sin categoría';
   if (m.match_status === 'matched') return 'Conciliado, sin categoría';
   return n0(m.amount) > 0 ? 'Ingreso por identificar' : 'Salida por identificar';
+}
+
+// The state today of an adelanto (a row of advance_balances). A cancelled one is not in that view: no state.
+function estadoAdelanto(a) {
+  if (!a) return null;
+  const queda = cents(n0(a.open_balance));
+  return queda > 0 ? { adelanto: a.id, estado: 'Abierto', queda } : { adelanto: a.id, estado: 'Cerrado', queda: 0 };
 }
 
 // The totals of each category, the biggest first; money in and money out apart.
@@ -82,7 +91,7 @@ async function movimientosMes({ db, farmId, mes, pedidosPorIds }) {
   const lineas = await leer('bank_movements', {
     select: 'id,movement_date,description,amount,match_status,order_id', account_id: `eq.${CUENTA}`,
     and: `(movement_date.gte.${desde},movement_date.lte.${hasta})`, order: 'movement_date.desc,id.desc' });
-  const pagos = await porIds('payments', 'bank_movement_id', lineas.map(l => l.id), 'id,bank_movement_id,kind,expense_id,party_id,counterparty_name', { status: 'eq.recorded' });
+  const pagos = await porIds('payments', 'bank_movement_id', lineas.map(l => l.id), 'id,bank_movement_id,kind,expense_id,party_id,counterparty_name,advance_id,advance_part_id', { status: 'eq.recorded' });
   const losPagos = [...pagos.values()];
   // The gastos of each payment made for several at once.
   const varios = losPagos.filter(p => !p.expense_id && p.kind === 'pay').map(p => p.id);
@@ -91,6 +100,11 @@ async function movimientosMes({ db, farmId, mes, pedidosPorIds }) {
     porIds('expenses', 'id', [...losPagos.map(p => p.expense_id), ...cubiertos.map(c => c.expense_id)], 'id,category,description,is_investment,supplier_party_id'),
     porIds('capital_contributions', 'payment_id', losPagos.map(p => p.id), 'id,payment_id,contributor', { status: 'eq.recorded' }),
   ]);
+  // The adelanto of each payment: named on it, or through the part it paid.
+  const deAdelanto = losPagos.filter(p => p.kind === 'advance' || p.kind === 'advance_return');
+  const partesAdelanto = await porIds('advance_parts', 'id', deAdelanto.map(p => p.advance_part_id), 'id,advance_id');
+  const adelantoDe = p => p.advance_id || (partesAdelanto.get(String(p.advance_part_id)) || {}).advance_id;
+  const adelantos = await porIds('advance_balances', 'id', deAdelanto.map(adelantoDe), 'id,open_balance');
   const personas = await porIds('parties', 'id', [...losPagos.map(p => p.party_id), ...[...gastos.values()].map(g => g.supplier_party_id)], 'id,name');
   // The customer of each pedido. Without it the list still shows, only without the name.
   const pedidos = new Map();
@@ -113,10 +127,11 @@ async function movimientosMes({ db, farmId, mes, pedidosPorIds }) {
       : pago ? [pago.counterparty_name || persona(pago.party_id) || (gasto && persona(gasto.supplier_party_id)), gasto && gasto.description,
         partes.length && partes.map(g => `${g.category}${g.description ? ` (${g.description})` : ''}`).join(' + ')].filter(Boolean).join(' · ')
         : pedido ? [pedido.cliente, pedido.id].filter(x => typeof x === 'string' && x).join(' · ') : '';
-    return { id: l.id, fecha: l.movement_date, banco: l.description, monto: n0(l.amount), categoria: categoria(l, { pago, gasto, aporte, partes }), detalle: detalle || null };
+    return { id: l.id, fecha: l.movement_date, banco: l.description, monto: n0(l.amount), categoria: categoria(l, { pago, gasto, aporte, partes }), detalle: detalle || null,
+      ...(pago && deAdelanto.includes(pago) ? estadoAdelanto(adelantos.get(adelantoDe(pago))) : {}) };
   });
   const suma = f => cents(filas.filter(f).reduce((s, x) => s + Math.abs(x.monto), 0));
   return { mes, entro: suma(x => x.monto > 0), salio: suma(x => x.monto < 0), categorias: porCategoria(filas), filas };
 }
 
-module.exports = { movimientosMes, categoria, porCategoria, cargoDelBanco, rango };
+module.exports = { movimientosMes, categoria, estadoAdelanto, porCategoria, cargoDelBanco, rango };
