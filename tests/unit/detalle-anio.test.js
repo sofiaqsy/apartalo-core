@@ -37,6 +37,16 @@ test('gastos by centre and category; inversiones keep the buildings apart from t
   expect(d.finca_total).toBe(115);
 });
 
+test('each part of inversiones brings its payments, the newest first, and they add up to the part', () => {
+  const obra = { category: 'Construcción', cost_centre: 'venue' };
+  const d = detalleAnio(year, { ...datos, inversiones: [{ ...obra, amount: 20, fecha: '2026-02-01', description: 'Finca · Piso · primera parte', source: 'import' },
+    { ...obra, amount: '25.00', fecha: '2026-05-01', description: 'Mesas · dos', source: 'phone form' }, { amount: 25, category: 'Finca', cost_centre: 'farm', fecha: '2026-03-01', description: ' ', source: 'import' }] });
+  expect(d.inversiones[0].pagos).toEqual([{ fecha: '2026-05-01', descripcion: 'Mesas · dos', monto: 25 }, { fecha: '2026-02-01', descripcion: 'Piso · primera parte', monto: 20 }]);
+  expect(d.inversiones[1].pagos).toEqual([{ fecha: '2026-03-01', descripcion: 'Finca', monto: 25 }]);
+  for (const g of d.inversiones) expect(total(g.pagos)).toBe(g.monto);
+  expect(d.finca.some(g => g.pagos)).toBe(false);
+});
+
 test('what does not add up is said, and a year without records has no invented lines', () => {
   expect(detalleAnio(year, { ...datos, compras: [{ amount: 250, nombre: 'Ana' }] }).compras).toContainEqual({ nombre: 'Sin detalle', monto: 50 });
   const d = detalleAnio({ anio: 2025, total: { ventas: 100, aportes: 0 }, meses: [{ entro: 100, salio: 0 }] }, { gastos: [], inversiones: [], compras: [], aportes: [] });
@@ -46,13 +56,13 @@ test('what does not add up is said, and a year without records has no invented l
 });
 
 test('reads the year until its last day, and only the payments of inversiones', async () => {
-  const tablas = { payments: [{ id: 1, amount: 70, expense_id: 'I' }, { id: 2, amount: 9, expense_id: 'G' }], purchases: [{ id: 1, total: 300, farmer_id: 'p' }, { id: 2, total: null, farmer_id: 'p' }], parties: [{ id: 'p', name: 'Ana' }],
+  const tablas = { payments: [{ id: 1, amount: 70, expense_id: 'I', payment_date: '2026-04-02' }, { id: 2, amount: 9, expense_id: 'G' }], purchases: [{ id: 1, total: 300, farmer_id: 'p' }, { id: 2, total: null, farmer_id: 'p' }], parties: [{ id: 'p', name: 'Ana' }],
     capital_contributions: [{ id: 1, amount: 100, contributor: 'Carla' }] };
   const urls = [];
   const db = async p => { const u = decodeURIComponent(p); urls.push(u); const t = u.split('?')[0];
-    return { ok: true, data: t === 'expenses' ? (u.includes('is_investment=is.true') ? [{ id: 'I', category: 'Finca', cost_centre: 'farm' }] : [{ id: 'G', amount: 150, category: 'Gas', cost_centre: 'coffee' }]) : tablas[t] }; };
+    return { ok: true, data: t === 'expenses' ? (u.includes('is_investment=is.true') ? [{ id: 'I', category: 'Finca', cost_centre: 'farm', description: 'Motor nuevo', source: 'phone form' }] : [{ id: 'G', amount: 150, category: 'Gas', cost_centre: 'coffee' }]) : tablas[t] }; };
   const d = await leerDetalleAnio({ db, farmId: 'f', year });
-  expect(d.inversiones).toEqual([{ nombre: 'Máquinas de la finca', monto: 70 }]);
+  expect(d.inversiones).toEqual([{ nombre: 'Máquinas de la finca', monto: 70, pagos: [{ fecha: '2026-04-02', descripcion: 'Motor nuevo', monto: 70 }] }]);
   expect(d.compras).toEqual([{ nombre: 'Ana', monto: 300 }]);
   expect(urls.every(u => u.includes('business_id=eq.f'))).toBe(true);
   expect(urls.join(' ')).toMatch(/payment_date.gte.2026-01-01,payment_date.lte.2026-12-15/);

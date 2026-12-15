@@ -50,6 +50,16 @@
   .det div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
   .det div span:last-child { white-space: nowrap; }
   .det .p { padding: 3px 0 3px 16px; font-size: 13px; color: var(--muted); }
+  .det .grupo { cursor: pointer; }
+  .det .grupo:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .det .grupo .ver { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--muted); transition: transform .15s; }
+  .det .grupo[aria-expanded="true"] .ver { transform: rotate(180deg); }
+  .det .pagos { display: none; padding: 0 0 10px 16px; cursor: default; }
+  .det .pagos.open { display: block; }
+  .det .pago { padding: 6px 0; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+  .det .pago .q { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+  .det .pago .d { flex: 0 0 82px; white-space: nowrap; }
+  .det .pagos button { margin-top: 8px; font-size: 13px; }
   .row .v { font-size: 15px; font-weight: 600; text-align: right; white-space: nowrap; }
   .row .vs { font-size: 12px; color: var(--muted); text-align: right; font-weight: 400; }
   .missing .v { color: var(--grey); font-weight: 400; font-size: 13px; }
@@ -198,7 +208,7 @@
     // What is inside the result: the server's lines (core/services/detalle-anio.js), each with its parts.
     if (o.detalle && o.detalle.length) {
       var det = el('div', 'det');
-      o.detalle.forEach(function (x) { det.append(lineaDetalle(x)); (x.partes || []).forEach(function (y) { det.append(lineaDetalle(y, 'p')); }); });
+      o.detalle.forEach(function (x) { if (x.pagos && x.pagos.length) det.append.apply(det, grupoPagos(x)); else det.append(lineaDetalle(x)); (x.partes || []).forEach(function (y) { det.append(lineaDetalle(y, 'p')); }); });
       r.append(det);
     }
     if (o.formula || (o.detalle && o.detalle.length)) {
@@ -209,6 +219,28 @@
       r.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } });
     }
     return r;
+  }
+  // A line that opens its payments, 20 at a time. Taps here never close the result it is in.
+  function grupoPagos(x) {
+    var l = lineaDetalle(x, 'grupo'), caja = el('div', 'pagos'), van = 0, mas = el('button', '', 'Ver más pagos');
+    mas.type = 'button';
+    var ver = el('span', 'ver', '\u25BC'); ver.setAttribute('aria-hidden', 'true'); l.firstChild.append(ver);
+    l.tabIndex = 0; l.setAttribute('role', 'button'); l.setAttribute('aria-expanded', 'false');
+    var poner = function () {
+      x.pagos.slice(van, van + 20).forEach(function (p) {
+        var f = el('div', 'pago');
+        f.append(el('span', 'd', fecha(p.fecha)), el('span', 'q', p.descripcion), el('span', '', soles(p.monto)));
+        caja.insertBefore(f, mas);
+      });
+      van += 20; mas.hidden = van >= x.pagos.length;
+    };
+    var abrir = function () { if (!van) poner(); l.setAttribute('aria-expanded', String(caja.classList.toggle('open'))); };
+    caja.append(mas);
+    mas.addEventListener('click', poner);
+    l.addEventListener('click', function (ev) { ev.stopPropagation(); abrir(); });
+    l.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } });
+    ['click', 'keydown'].forEach(function (t) { caja.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+    return [l, caja];
   }
   function lineaDetalle(x, cls) {
     var l = el('div', cls);
