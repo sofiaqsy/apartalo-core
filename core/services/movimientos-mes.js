@@ -6,6 +6,8 @@
  *  - Every line of the BCP account in the month (the same account as Entró and Salió in Salud), so the totals are equal.
  *  - The category comes from the record the line is matched with: the gasto's category, a compra, an adelanto, a retiro
  *    to Caja, a pedido or the owners' contribution. The bank's own charges say so by their text.
+ *  - One payment can cover several gastos (kind 'pay', expense_settlements, fincas 0101): their category when all are
+ *    the same, otherwise 'Varios gastos' with each one in the detail.
  *  - A line without a match is never guessed: "por identificar". The lines of January to October 2026 were saved only as
  *    history, with no link to a record: "Historia, sin categoría".
  * `db(path)` reads fincas with the person's own login; the route checks the owner first.
@@ -22,14 +24,17 @@ function cargoDelBanco(texto) {
 }
 
 const TIPOS_PAGO = { purchase: 'Compra de café', advance: 'Adelanto a proveedor', advance_return: 'Devolución de adelanto', transfer: 'Retiro a caja',
-  pay: 'Pago a trabajadores', sale: 'Venta', bank_fee: 'Comisión del banco', loan: 'Préstamo', pass_through: 'Dinero de terceros' };
+  pay: 'Varios gastos', sale: 'Venta', bank_fee: 'Comisión del banco', loan: 'Préstamo', pass_through: 'Dinero de terceros' };
 
 // The category of one line. `pago`, `gasto` and `aporte` are the records it is matched with, if any.
-function categoria(m, { pago, gasto, aporte } = {}) {
+function categoria(m, { pago, gasto, aporte, partes = [] } = {}) {
   const cargo = cargoDelBanco(m.description);
   if (cargo) return cargo;
   if (aporte) return 'Aporte de los dueños';
-  if (gasto) return `${gasto.is_investment ? 'Inversión' : 'Gasto'} · ${gasto.category}`;
+  const deGasto = g => `${g.is_investment ? 'Inversión' : 'Gasto'} · ${g.category}`;
+  if (gasto) return deGasto(gasto);
+  const distintas = new Set(partes.map(deGasto));
+  if (distintas.size === 1) return [...distintas][0];
   if (pago && TIPOS_PAGO[pago.kind]) return TIPOS_PAGO[pago.kind];
   if (m.order_id) return 'Venta';
   if (pago) return 'Otro pago';
@@ -79,8 +84,11 @@ async function movimientosMes({ db, farmId, mes, pedidosPorIds }) {
     and: `(movement_date.gte.${desde},movement_date.lte.${hasta})`, order: 'movement_date.desc,id.desc' });
   const pagos = await porIds('payments', 'bank_movement_id', lineas.map(l => l.id), 'id,bank_movement_id,kind,expense_id,party_id,counterparty_name', { status: 'eq.recorded' });
   const losPagos = [...pagos.values()];
+  // The gastos of each payment made for several at once.
+  const varios = losPagos.filter(p => !p.expense_id && p.kind === 'pay').map(p => p.id);
+  const cubiertos = varios.length ? await leer('expense_settlements', { select: 'id,payment_id,expense_id', status: 'eq.recorded', payment_id: `in.(${varios.map(x => `"${x}"`).join(',')})` }) : [];
   const [gastos, aportes] = await Promise.all([
-    porIds('expenses', 'id', losPagos.map(p => p.expense_id), 'id,category,description,is_investment,supplier_party_id'),
+    porIds('expenses', 'id', [...losPagos.map(p => p.expense_id), ...cubiertos.map(c => c.expense_id)], 'id,category,description,is_investment,supplier_party_id'),
     porIds('capital_contributions', 'payment_id', losPagos.map(p => p.id), 'id,payment_id,contributor', { status: 'eq.recorded' }),
   ]);
   const personas = await porIds('parties', 'id', [...losPagos.map(p => p.party_id), ...[...gastos.values()].map(g => g.supplier_party_id)], 'id,name');
@@ -97,13 +105,15 @@ async function movimientosMes({ db, farmId, mes, pedidosPorIds }) {
   const filas = lineas.map(l => {
     const pago = pagos.get(String(l.id));
     const gasto = pago && pago.expense_id ? gastos.get(pago.expense_id) : null;
+    const partes = pago ? cubiertos.filter(c => c.payment_id === pago.id).map(c => gastos.get(c.expense_id)).filter(Boolean) : [];
     const aporte = pago ? aportes.get(pago.id) : null;
     const pedido = l.order_id ? pedidos.get(l.order_id) : null;
     const persona = id => (personas.get(id) || {}).name;
     const detalle = aporte ? aporte.contributor
-      : pago ? [pago.counterparty_name || persona(pago.party_id) || (gasto && persona(gasto.supplier_party_id)), gasto && gasto.description].filter(Boolean).join(' · ')
+      : pago ? [pago.counterparty_name || persona(pago.party_id) || (gasto && persona(gasto.supplier_party_id)), gasto && gasto.description,
+        partes.length && partes.map(g => `${g.category}${g.description ? ` (${g.description})` : ''}`).join(' + ')].filter(Boolean).join(' · ')
         : pedido ? [pedido.cliente, pedido.id].filter(x => typeof x === 'string' && x).join(' · ') : '';
-    return { id: l.id, fecha: l.movement_date, banco: l.description, monto: n0(l.amount), categoria: categoria(l, { pago, gasto, aporte }), detalle: detalle || null };
+    return { id: l.id, fecha: l.movement_date, banco: l.description, monto: n0(l.amount), categoria: categoria(l, { pago, gasto, aporte, partes }), detalle: detalle || null };
   });
   const suma = f => cents(filas.filter(f).reduce((s, x) => s + Math.abs(x.monto), 0));
   return { mes, entro: suma(x => x.monto > 0), salio: suma(x => x.monto < 0), categorias: porCategoria(filas), filas };

@@ -12,6 +12,12 @@ describe('category of a bank line', () => {
     expect(mm.categoria(linea({ amount: 50, order_id: 'o1' }))).toBe('Venta');
     expect(mm.categoria(linea({ amount: 50 }), { pago: { kind: 'other' }, aporte: { contributor: 'X' } })).toBe('Aporte de los dueños');
   });
+  test('one payment for several gastos: their category when it is the same, if not Varios gastos', () => {
+    const pago = { kind: 'pay' };
+    expect(mm.categoria(linea(), { pago, partes: [{ category: 'Insumos' }, { category: 'Insumos' }] })).toBe('Gasto · Insumos');
+    expect(mm.categoria(linea(), { pago, partes: [{ category: 'Insumos' }, { category: 'Gas' }] })).toBe('Varios gastos');
+    expect(mm.categoria(linea(), { pago, partes: [] })).toBe('Varios gastos');
+  });
   test('the bank\'s charges by their text; a line with no match is never guessed', () => {
     expect(mm.categoria(linea({ description: 'IMPUESTO ITF', match_status: 'unmatched' }))).toBe('Impuesto ITF');
     expect(mm.categoria(linea({ description: 'COM.MANTENIM', match_status: 'unmatched' }))).toBe('Comisión del banco');
@@ -38,4 +44,12 @@ test('the month: names, totals equal to the lines, and it goes on without the cu
     { categoria: 'Gasto · Gas', sentido: 'salio', movimientos: 2, total: 70 },
     { categoria: 'Impuesto ITF', sentido: 'salio', movimientos: 1, total: 0.1 }]);
   expect(r.filas[0].detalle).toBe('Grifo · balón');
+});
+
+test('a payment for several gastos names each one', async () => {
+  const tablas = { bank_movements: [linea({ id: 1, amount: -100 })], payments: [{ id: 'PY-1', bank_movement_id: 1, kind: 'pay', expense_id: null, party_id: 'P-1' }],
+    expense_settlements: [{ id: 1, payment_id: 'PY-1', expense_id: 'EX-1' }, { id: 2, payment_id: 'PY-1', expense_id: 'EX-2' }],
+    expenses: [{ id: 'EX-1', category: 'Insumos', description: 'abono' }, { id: 'EX-2', category: 'Transporte' }], parties: [{ id: 'P-1', name: 'Agro' }] };
+  const r = await mm.movimientosMes({ db: async p => ({ ok: true, data: tablas[p.split('?')[0]] || [] }), farmId: 'f', mes: '2026-11' });
+  expect(r.filas[0]).toMatchObject({ categoria: 'Varios gastos', detalle: 'Agro · Insumos (abono) + Transporte' });
 });
