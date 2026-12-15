@@ -42,6 +42,14 @@
   .row .e { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .row .f { font-size: 12px; color: var(--muted); margin-top: 4px; display: none; }
   .row.open .f { display: block; }
+  .row .n .ver { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--muted); transition: transform .15s; }
+  .row.open .n .ver { transform: rotate(180deg); }
+  .row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .row .det { display: none; grid-column: 2 / -1; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .row.open .det { display: block; }
+  .det div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+  .det div span:last-child { white-space: nowrap; }
+  .det .p { padding: 3px 0 3px 16px; font-size: 13px; color: var(--muted); }
   .row .v { font-size: 15px; font-weight: 600; text-align: right; white-space: nowrap; }
   .row .vs { font-size: 12px; color: var(--muted); text-align: right; font-weight: 400; }
   .missing .v { color: var(--grey); font-weight: 400; font-size: 13px; }
@@ -49,7 +57,7 @@
   .error { color: var(--red); margin-top: 16px; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .tabs { display: flex; gap: 6px; margin: 18px 0 4px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 4px; }
   .tabs button { border-radius: 999px; }
   .tabs button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
   .warn { background: #fff4df; color: #7a4b00; border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
@@ -101,7 +109,7 @@
     table.ef { font-size: 13px; } table.ef td.pc { display: none; } table.ef th.pc { display: none; } .efbox { padding: 14px 10px; }
     .month b { min-width: 0; } .tile .v { font-size: 19px; }
     .row { grid-template-columns: 12px minmax(0, 1fr); }
-    .row > div:last-child { grid-column: 2; }
+    .row > .val { grid-column: 2; }
     .row .v, .row .vs { text-align: left; white-space: normal; }
   }
 </style>
@@ -138,7 +146,7 @@
       <b id="mes"></b>
       <button id="next" type="button" aria-label="Siguiente">&rsaquo;</button>
     </div>
-    <div class="legend" id="leyenda"><span><i class="dot g"></i>bien</span><span><i class="dot o"></i>vigilar</span><span><i class="dot r"></i>atención</span><span><i class="dot"></i>sin dato</span><span>Toca una línea para ver cómo se calcula.</span></div>
+    <div class="legend" id="leyenda"><span><i class="dot g"></i>bien</span><span><i class="dot o"></i>vigilar</span><span><i class="dot r"></i>atención</span><span><i class="dot"></i>sin dato</span><span>Toca una línea para ver su detalle y cómo se calcula.</span></div>
     <p id="error" class="error"></p>
     <div id="content"></div>
   </section>
@@ -182,12 +190,29 @@
     var mid = el('div');
     mid.append(el('div', 'n', o.nombre), el('div', 'e', o.explica || ''));
     if (o.formula) mid.append(el('div', 'f', o.formula));
-    var right = el('div');
+    var right = el('div', 'val');
     right.append(el('div', 'v', o.falta ? 'Falta: ' + o.falta : o.valor));
     if (o.vs) right.append(el('div', 'vs', o.vs));
     r.append(mid, right);
-    if (o.formula) { r.style.cursor = 'pointer'; r.addEventListener('click', function () { r.classList.toggle('open'); }); }
+    // What is inside the result: the server's lines (core/services/detalle-anio.js), each with its parts.
+    if (o.detalle && o.detalle.length) {
+      var det = el('div', 'det');
+      o.detalle.forEach(function (x) { det.append(lineaDetalle(x)); (x.partes || []).forEach(function (y) { det.append(lineaDetalle(y, 'p')); }); });
+      r.append(det);
+    }
+    if (o.formula || (o.detalle && o.detalle.length)) {
+      var ver = el('span', 'ver', '\u25BC'); ver.setAttribute('aria-hidden', 'true'); mid.firstChild.append(ver);
+      r.style.cursor = 'pointer'; r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-expanded', 'false');
+      var abrir = function () { r.setAttribute('aria-expanded', String(r.classList.toggle('open'))); };
+      r.addEventListener('click', abrir);
+      r.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } });
+    }
     return r;
+  }
+  function lineaDetalle(x, cls) {
+    var l = el('div', cls);
+    l.append(el('span', '', x.nombre), el('span', '', x.kg != null ? num(x.kg, 1) + ' kg' : x.pct != null ? num(x.pct, 2) + ' %' : x.veces != null ? '× ' + num(x.veces, 1) : soles(x.monto)));
+    return l;
   }
   function pct(v) { return (v === null || v === undefined) ? '—' : num(v, 1) + ' %'; }
   function luzMargen(v) { return v == null ? '' : (v >= 30 ? 'g' : (v >= 15 ? 'o' : 'r')); }
@@ -383,12 +408,20 @@
       '. Los totales del año solo cuentan lo que ya está registrado; los ingresos son del banco y el costo de ventas sale de los kg de los pedidos.';
     c.append(w);
     var luz = t.flujo_operativo >= 0 ? 'g' : 'o';
-    c.append(grupo('Resultado del año', [
+    var det = d.detalle || {}, DETALLE = { 'Ingresos': 'ingresos', 'Compras de café': 'compras', 'Gastos operativos': 'gastos_operativos', 'Inversiones pagadas': 'inversiones',
+      'La finca en el año': 'finca', 'Aportes de los dueños': 'aportes', 'Flujo de caja operativo': 'flujo_operativo', 'Flujo de caja libre': 'flujo_libre', 'Rendimiento de tueste': 'rendimiento',
+      'Costo de ventas': 'costo_ventas', 'Utilidad bruta': 'utilidad_bruta', 'Margen bruto': 'margen_bruto', 'EBITDA': 'ebitda', 'Depreciación': 'depreciacion', 'Utilidad operativa': 'utilidad_operativa',
+      'Margen operativo': 'margen_operativo', 'Utilidad antes de impuestos': 'utilidad_antes_impuestos', 'Impuesto a la renta': 'impuesto_renta', 'Utilidad neta': 'utilidad_neta',
+      'ROA antes de impuestos': 'roa_antes_impuestos', 'ROA': 'roa', 'ROE': 'roe', 'Valor de la empresa': 'valor_empresa' };
+    var resultados = [
       { nombre: 'Ingresos', valor: soles(t.ventas), vs: vs(t.ventas, a.ventas), explica: 'Dinero que entró a la cuenta BCP en el año, sin aportes de los dueños ni préstamos.',
         formula: 'Entró al banco − Aportes de los dueños − Préstamos recibidos, sumado mes a mes.' },
       { nombre: 'Compras de café', valor: soles(t.compras), explica: 'Café comprado en el año (registrado en la app).', formula: 'Suma de las compras con precio del año.' },
       { nombre: 'Gastos operativos', valor: soles(t.gastos_operativos), explica: 'Gastos del año sin inversiones.', formula: 'Suma de los gastos registrados del año, sin los de inversión.' },
-      { nombre: 'Inversiones pagadas', valor: soles(t.inversiones), explica: 'Pagos de gastos marcados como inversión.', formula: 'Suma de los pagos de inversiones del año.' },
+      { nombre: 'Inversiones pagadas', valor: soles(t.inversiones), explica: 'Pagos de gastos marcados como inversión.', formula: 'Suma de los pagos de inversiones del año.' }
+    ].concat(det.finca ? [{ nombre: 'La finca en el año', valor: soles(det.finca_total),
+        explica: 'Lo que costó la finca, sin las construcciones. Ya está dentro de Gastos operativos e Inversiones pagadas: no se suma otra vez.',
+        formula: 'Gastos de la finca + inversiones de la finca (carretera, obras y máquinas).' }] : [], [
       { nombre: 'Aportes de los dueños', valor: soles(t.aportes), explica: 'Dinero que pusieron los dueños en el año.', formula: 'Suma de los aportes de capital del año.' },
       { nombre: 'Flujo de caja operativo', valor: soles(t.flujo_operativo), luz: luz, explica: 'Lo que generó la operación en el banco.',
         formula: 'Entró − Salió + Inversiones pagadas − Aportes, sumado mes a mes.' },
@@ -409,7 +442,7 @@
       { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null || avisoGastos ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
         explica: 'Margen EBITDA ' + pct(k.margen_ebitda) + '. La ganancia de la operación antes de depreciación, intereses e impuestos.' + avisoGastos,
         formula: 'Suma del EBITDA de cada mes con costo.' }
-    ].concat(filasOperativa(k), [
+    ], filasOperativa(k), [
       { nombre: 'ROA antes de impuestos', valor: pct(k.roa_antes_impuestos), luz: k.roa_antes_impuestos == null || avisoGastos ? '' : (k.roa_antes_impuestos >= 10 ? 'g' : (k.roa_antes_impuestos >= 0 ? 'o' : 'r')),
         explica: 'Cuánto rinden los activos de la empresa: banco ' + soles((k.activos || {}).banco) + ' · café verde ' + soles((k.activos || {}).cafe_verde) +
           ' · camioneta y máquinas ' + soles((k.activos || {}).activos_fijos) + '. Sin lo que nos deben ni el café tostado.' + avisoGastos,
@@ -430,7 +463,9 @@
             explica: 'Una referencia de cuánto vale la empresa: EBITDA del año × ' + num(supuestos.multiplo, 1) + ' veces.' + aprox(supuestos) + avisoGastos,
             formula: 'EBITDA del año × múltiplo (en Configurar).' }
         : { nombre: 'Valor de la empresa', falta: 'el múltiplo (en Configurar)' }
-    ])));
+    ]);
+    resultados.forEach(function (x) { if (!x.falta) x.detalle = det[DETALLE[x.nombre]]; });
+    c.append(grupo('Resultado del año', resultados));
     // Month by month: the trend of the year.
     c.append(el('h2', '', 'Mes a mes'));
     var max = Math.max.apply(null, meses.map(function (m) { return Number(m.ventas) || 0; }).concat([1]));

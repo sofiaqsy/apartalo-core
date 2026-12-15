@@ -210,6 +210,11 @@ function costCalculator(data, { today }) {
     const interest = d.loanPayments.filter((x) => between(x.payment_date, monthStart(date), monthEnd(date))).reduce((s, x) => s + n0(x.interest), 0);
     return { depreciacion: round(dep), intereses: round(interest) };
   }
+  // The depreciation of each asset in some months (dates of any day in them), for the detail of Salud → Año.
+  function depreciationByAsset(dates) {
+    return d.assets.map((a) => ({ nombre: a.name || 'Activo',
+      monto: round(dates.reduce((s, x) => s + assetDepreciation(a, addDays(monthEnd(x), 1)) - assetDepreciation(a, monthStart(x)), 0)) }));
+  }
   // What the assets are worth on a date: each active asset's cost minus its depreciation.
   function fixedAssetsValue(date) {
     return round(d.assets.filter((a) => a.status !== 'retired' && a.purchase_date <= date).reduce((s, a) => s + n0(a.cost) - assetDepreciation(a, date), 0));
@@ -221,7 +226,7 @@ function costCalculator(data, { today }) {
   const equity = eq ? { fecha: eq.opening_date, capital: n0(eq.capital), resultados: n0(eq.retained_earnings),
     total: round(n0(eq.capital) + n0(eq.retained_earnings)), aproximado: /^aproximad/i.test(String(eq.notes || '').trim()) } : null;
 
-  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today, assumptions, equity, loans: data.loans || [] };
+  return { monthRates, lotCosts, roastCosts, costsMonth, depreciationByAsset, fixedAssetsValue, today, assumptions, equity, loans: data.loans || [] };
 }
 
 // Utilidad bruta, EBITDA and their margins over a month's sales (f = the month's flows with 'ventas').
@@ -365,7 +370,7 @@ const SOURCES = {
   buckets: (f) => `cost_category_buckets?business_id=eq.${f}&select=id,category,bucket,set_at`,
   roles: (f) => `staff_cost_roles?business_id=eq.${f}&select=id,party_id,bucket,set_at`,
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
-  assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
+  assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,name,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
   loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,principal,interest,status`,
   // For the Estados financieros (estados-financieros.js): parchment in stock, owners' withdrawals and loans.
   parchment: (f) => `lot_stock?business_id=eq.${f}&coffee_state=eq.parchment&status=eq.active&select=id,kg_now`,

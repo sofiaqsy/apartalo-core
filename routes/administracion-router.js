@@ -19,6 +19,7 @@ const estados = require('../core/services/estados-financieros');
 const ingresosBanco = require('../core/services/ingresos-banco');
 const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
 const { movimientosMes } = require('../core/services/movimientos-mes');
+const { leerDetalleAnio } = require('../core/services/detalle-anio');
 const { crearConciliacionManual, ErrorConciliar, admiteManual, CIERRES } = require('../core/services/conciliacion-manual');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
@@ -748,7 +749,17 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
       const anioBanco = ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []);
-      return res.json(calc ? costoLote.healthYear(anioBanco, calc) : anioBanco);
+      const year = calc ? costoLote.healthYear(anioBanco, calc) : anioBanco;
+      // What is inside each result (detalle-anio.js). It is only a help: without it the page still shows the results.
+      let detalle = null;
+      try {
+        const conCosto = (year.costos_meses || []).map((c, i) => (c.costo_ventas !== null ? year.meses[i].mes : null)).filter(Boolean);
+        detalle = await leerDetalleAnio({ db: path => db(req, path), farmId: req.admin.farmId, year,
+          depreciacion: calc ? calc.depreciationByAsset(conCosto.map(m => String(m).slice(0, 10))) : null });
+      } catch (err) {
+        console.error('Salud: sin el detalle del año:', err.message);
+      }
+      return res.json(detalle ? { ...year, detalle } : year);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
