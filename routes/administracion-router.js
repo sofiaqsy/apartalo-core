@@ -18,6 +18,7 @@ const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
 const ingresosBanco = require('../core/services/ingresos-banco');
 const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
+const { movimientosMes } = require('../core/services/movimientos-mes');
 const { crearConciliacionManual, ErrorConciliar, admiteManual, CIERRES } = require('../core/services/conciliacion-manual');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
@@ -749,6 +750,20 @@ function createAdministracionRouter({
       const anioBanco = ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []);
       return res.json(calc ? costoLote.healthYear(anioBanco, calc) : anioBanco);
     } catch (err) {
+      return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+
+  // Salud → Año → Ver movimientos (General Manager, 15 Dec 2026): every bank line of a month with its category, so its
+  // Entró and Salió are explained. Owners only; nothing is changed.
+  router.get('/:businessId/finanzas/salud/movimientos', async (req, res) => {
+    const mes = String(req.query.mes || '');
+    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: 'Elige un mes como 2026-11.' });
+    try {
+      if (!(await esDueno(req))) return res.status(403).json({ error: 'Solo los dueños ven los movimientos del banco.' });
+      return res.json(await movimientosMes({ db: path => db(req, path), farmId: req.admin.farmId, mes, pedidosPorIds }));
+    } catch (err) {
+      if (err.respuesta) return sendDbError(res, err.respuesta);
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
   });

@@ -1,0 +1,41 @@
+// Salud: a month's bank movements with their category (General Manager, 15 Dec 2026).
+const mm = require('../../core/services/movimientos-mes');
+
+const linea = o => ({ id: 1, movement_date: '2026-11-05', description: 'YAPE', amount: -50, match_status: 'matched', order_id: null, ...o });
+
+describe('category of a bank line', () => {
+  test('comes from the record it is matched with', () => {
+    expect(mm.categoria(linea(), { pago: { kind: 'expense' }, gasto: { category: 'Combustible' } })).toBe('Gasto · Combustible');
+    expect(mm.categoria(linea(), { pago: { kind: 'expense' }, gasto: { category: 'Construcción', is_investment: true } })).toBe('Inversión · Construcción');
+    expect(mm.categoria(linea(), { pago: { kind: 'purchase' } })).toBe('Compra de café');
+    expect(mm.categoria(linea(), { pago: { kind: 'transfer' } })).toBe('Retiro a caja');
+    expect(mm.categoria(linea({ amount: 50, order_id: 'o1' }))).toBe('Venta');
+    expect(mm.categoria(linea({ amount: 50 }), { pago: { kind: 'other' }, aporte: { contributor: 'X' } })).toBe('Aporte de los dueños');
+  });
+  test('the bank\'s charges by their text; a line with no match is never guessed', () => {
+    expect(mm.categoria(linea({ description: 'IMPUESTO ITF', match_status: 'unmatched' }))).toBe('Impuesto ITF');
+    expect(mm.categoria(linea({ description: 'COM.MANTENIM', match_status: 'unmatched' }))).toBe('Comisión del banco');
+    expect(mm.categoria(linea({ match_status: 'unmatched' }))).toBe('Salida por identificar');
+    expect(mm.categoria(linea({ match_status: 'unmatched', amount: 5 }))).toBe('Ingreso por identificar');
+    expect(mm.categoria(linea({ match_status: 'ignored' }))).toBe('Historia, sin categoría');
+  });
+});
+
+test('the month: names, totals equal to the lines, and it goes on without the customers', async () => {
+  const tablas = {
+    bank_movements: [linea({ id: 1 }), linea({ id: 2, amount: 120.5, order_id: 'o1' }), linea({ id: 3, amount: -0.1, description: 'IMPUESTO ITF', match_status: 'unmatched' }), linea({ id: 4, amount: -20 })],
+    payments: [{ id: 'PY-1', bank_movement_id: 1, kind: 'expense', expense_id: 'EX-1' }, { id: 'PY-4', bank_movement_id: 4, kind: 'expense', expense_id: 'EX-1' }],
+    expenses: [{ id: 'EX-1', category: 'Gas', description: 'balón', supplier_party_id: 'P-1' }], parties: [{ id: 'P-1', name: 'Grifo' }],
+  };
+  const urls = [];
+  const db = async path => { urls.push(decodeURIComponent(path)); return { ok: true, data: tablas[path.split('?')[0]] || [] }; };
+  const r = await mm.movimientosMes({ db, farmId: 'f', mes: '2026-11', pedidosPorIds: async () => { throw new Error('x'); } });
+  expect(urls[0]).toMatch(/movement_date.gte.2026-11-01,movement_date.lte.2026-11-30/);
+  expect(r.entro).toBe(120.5);
+  expect(r.salio).toBe(70.1);
+  expect(r.categorias).toEqual([
+    { categoria: 'Venta', sentido: 'entro', movimientos: 1, total: 120.5 },
+    { categoria: 'Gasto · Gas', sentido: 'salio', movimientos: 2, total: 70 },
+    { categoria: 'Impuesto ITF', sentido: 'salio', movimientos: 1, total: 0.1 }]);
+  expect(r.filas[0].detalle).toBe('Grifo · balón');
+});
