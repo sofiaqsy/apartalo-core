@@ -750,13 +750,12 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
       const anioBanco = comprasCafe.yearWithHistory(ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []), calc ? calc.history : []);
-      const year = calc ? costoLote.healthYear(anioBanco, calc) : anioBanco;
+      const year = calc ? estados.yearWithStatements(costoLote.healthYear(anioBanco, calc), calc.datos, calc) : anioBanco;
       // What is inside each result (detalle-anio.js). It is only a help: without it the page still shows the results.
       let detalle = null;
       try {
-        const conCosto = (year.costos_meses || []).map((c, i) => (c.costo_ventas !== null ? year.meses[i].mes : null)).filter(Boolean);
         detalle = await leerDetalleAnio({ db: path => db(req, path), farmId: req.admin.farmId, year, historia: calc ? calc.history : [],
-          depreciacion: calc ? calc.depreciationByAsset(conCosto.map(m => String(m).slice(0, 10))) : null });
+          depreciacion: calc ? calc.depreciationByAsset((year.meses || []).map(m => String(m.mes).slice(0, 10))) : null });
       } catch (err) {
         console.error('Salud: sin el detalle del año:', err.message);
       }
@@ -821,7 +820,7 @@ function createAdministracionRouter({
   async function calculadoraCostos(req) {
     try {
       const datos = await datosCostos(req);
-      return datos ? costoLote.costCalculator(datos, { today: costoLote.todayLima() }) : null;
+      return datos ? { ...costoLote.costCalculator(datos, { today: costoLote.todayLima() }), datos } : null;
     } catch (err) {
       return null;
     }

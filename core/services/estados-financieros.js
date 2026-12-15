@@ -57,10 +57,10 @@ function parchmentPricePerKg(data, until) {
   return kg > 0 ? round(sum(use, (r) => r.total) / kg) : null;
 }
 
-// The three statements of one year. `year` is healthYear's answer (Salud → Año, with costos_meses), `posicion` the
-// current month's position from finance_health_v1 (por cobrar, por pagar, adelantos; only known for today), `data`
-// the loaded data (costo-lote loadData) and `calc` its cost calculator.
-function statements(year, posicion, data, calc) {
+// The profit of a year, one calculation for Salud → Estados and Salud → Año (General Manager, 15 Dec 2026: Año must
+// calculate the cost of coffee "the same way" as Estados). Before, Año charged every kg sold at the price paid to other
+// farmers and also subtracted the farm's gastos, so the farm's own coffee was counted twice.
+function resultadosDelAnio(year, data, calc) {
   const anio = Number(year.anio);
   const ini = `${anio}-01-01`;
   const corte = calc.today && calc.today.slice(0, 4) === String(anio) ? calc.today : `${anio}-12-31`;
@@ -119,6 +119,33 @@ function statements(year, posicion, data, calc) {
     impuesto_renta: tax === null ? null : round(tax),
     utilidad_neta: utilidadNeta === null ? null : round(utilidadNeta), margen_neto: pctOf(utilidadNeta),
   };
+  return { anio, ini, corte, enCurso, expenses, meses, resultados, verde, verdeKg, verdeSinCostoKg, pergaminoKg, precioPergamino, pergamino, cafeFinal, depreciacion, uai, tax, utilidadNeta };
+}
+
+// Salud → Año: healthYear's answer with the year's cost and profit of resultadosDelAnio. The months keep their own
+// estimate (kg sold × cost per kg), because the stock at the end of each month is not known, so they do not add up to the
+// year. A year without compras has no cost: never an invented one.
+function yearWithStatements(year, data, calc) {
+  const x = resultadosDelAnio(year, data, calc), q = x.resultados, k = year.costos || {}, a = calc.assumptions;
+  const base = { kg_vendidos: k.kg_vendidos, activos: k.activos };
+  if (!(q.cafe_comprado > 0)) return { ...year, costos: { ...base, costo_ventas: null } };
+  const activos = n0(k.activos && k.activos.total), de = (v, total) => (v !== null && total > 0 ? round(100 * v / total, 1) : null);
+  return { ...year, costos: { ...base, costo_ventas: q.costo_ventas, ventas: q.ventas,
+    costo_partes: { compras: q.cafe_comprado, finca: q.costo_cafe_familia, gastos_al_costo: q.gastos_al_costo, queda_verde: round(x.verde), queda_pergamino: round(n0(x.pergamino)) },
+    falta_cafe_inicial: !(q.cafe_inicial > 0), // decision 5: the coffee of 1 January is not recorded, so the profit is too high
+    utilidad_bruta: q.utilidad_bruta, margen_bruto: q.margen_bruto, gastos_operativos_netos: q.gastos_operativos, ebitda: q.ebitda, margen_ebitda: q.margen_ebitda,
+    depreciacion: q.depreciacion, intereses: q.intereses, utilidad_operativa: q.utilidad_operativa, margen_operativo: q.margen_operativo,
+    utilidad_antes_impuestos: q.utilidad_antes_impuestos, roa_antes_impuestos: de(q.utilidad_antes_impuestos, activos),
+    ...(q.utilidad_neta !== null ? { impuesto_renta: q.impuesto_renta, utilidad_neta: q.utilidad_neta, margen_neto: q.margen_neto, roa: de(q.utilidad_neta, activos),
+      ...(calc.equity && calc.equity.total > 0 ? { roe: de(q.utilidad_neta, calc.equity.total) } : {}) } : {}),
+    ...(a && num(a.multiplo) ? { valor_empresa: round(q.ebitda * num(a.multiplo)) } : {}) } };
+}
+
+// The three statements of one year. `year` is healthYear's answer (Salud → Año, with costos_meses), `posicion` the
+// current month's position from finance_health_v1 (por cobrar, por pagar, adelantos; only known for today), `data`
+// the loaded data (costo-lote loadData) and `calc` its cost calculator.
+function statements(year, posicion, data, calc) {
+  const { anio, ini, corte, enCurso, expenses, meses, resultados, verde, verdeKg, verdeSinCostoKg, pergaminoKg, precioPergamino, pergamino, cafeFinal, depreciacion, uai, tax, utilidadNeta } = resultadosDelAnio(year, data, calc);
 
   // ── Balance general ── at the cut date. The position (por cobrar, por pagar, adelantos) exists only for today.
   const activosFijos = calc.fixedAssetsValue(corte);
@@ -189,4 +216,4 @@ function statements(year, posicion, data, calc) {
   return { anio, corte, en_curso: enCurso, resultados, balance, flujo };
 }
 
-module.exports = { statements, parchmentPricePerKg, isFarmCost, isFamilyProject, isCompanyInvestment };
+module.exports = { statements, resultadosDelAnio, yearWithStatements, parchmentPricePerKg, isFarmCost, isFamilyProject, isCompanyInvestment };

@@ -10,7 +10,7 @@
  *  - 'La finca en el año' is a new line: its running gastos plus its own investments, without the buildings (the house,
  *    the local and the cafetería are not a cost of growing coffee). It repeats money that other lines already count, so
  *    it is never added to them.
- *  - Below the cost of sales only the months with a cost count, as in healthYear (costo-lote.js).
+ *  - The cost of sales and the profit are the ones of Estados (yearWithStatements, estados-financieros.js).
  * A line is { nombre, monto } in soles, { nombre, kg } or { nombre, pct }; `partes` are the lines inside it.
  */
 const { delAnio, unirNombres } = require('./compras-cafe');
@@ -52,9 +52,9 @@ function enGrupos(filas, grupoDe, parteDe) {
 
 // `year`: the answer of healthYear (or of yearFromBank when the costs can't be read). `datos`: gastos and inversiones
 // ({ amount, category, cost_centre }), compras ({ amount, nombre }), aportes ({ amount, contributor }).
-// `depreciacion`: [{ nombre, monto }] of the months with a cost, or null.
+// `depreciacion`: [{ nombre, monto }] of the year, or null.
 function detalleAnio(year, datos, depreciacion = null) {
-  const t = year.total || {}, k = year.costos || {}, meses = year.meses || [], km = year.costos_meses || [];
+  const t = year.total || {}, k = year.costos || {}, meses = year.meses || [];
   const d = {};
   const poner = (clave, total, lineas) => { const l = cuadrar(total, lineas); if (l.length) d[clave] = l; };
   const entro = suma(meses, m => m.entro), salio = suma(meses, m => m.salio), prestamos = n0(t.prestamos_recibidos);
@@ -80,9 +80,10 @@ function detalleAnio(year, datos, depreciacion = null) {
   }
 
   if (k.costo_ventas === null || k.costo_ventas === undefined) return d;
-  const cafe = suma(km.filter(c => c.costo_ventas !== null && c.costo_ventas !== undefined), c => n0(c.kg_vendidos) * n0(c.costo_kg_tostado));
-  const ingresosCon = { nombre: 'Ingresos de los meses con costo', monto: cents(k.ventas_con_costo) };
-  d.costo_ventas = [{ nombre: 'Café vendido', monto: cafe }, { nombre: 'Empaque', monto: cents(k.costo_ventas - cafe) }];
+  const c = k.costo_partes || {}, ingresosCon = { nombre: 'Ingresos del año', monto: cents(k.ventas) };
+  poner('costo_ventas', k.costo_ventas, [{ nombre: 'Compras de café', monto: cents(c.compras) }, { nombre: 'Gastos de la finca (nuestro café)', monto: cents(c.finca) },
+    { nombre: 'Gastos que van al café (transporte, combustible, gas, luz, tostador y empaque)', monto: cents(c.gastos_al_costo) },
+    { nombre: 'Café verde que queda', monto: menos(c.queda_verde) }, { nombre: 'Pergamino que queda', monto: menos(c.queda_pergamino) }].filter(l => l.monto));
   d.utilidad_bruta = [ingresosCon, { nombre: 'Costo de ventas', monto: menos(k.costo_ventas) }];
   d.margen_bruto = [{ nombre: 'Utilidad bruta', monto: cents(k.utilidad_bruta) }, ingresosCon];
   d.ebitda = [{ nombre: 'Utilidad bruta', monto: cents(k.utilidad_bruta) },

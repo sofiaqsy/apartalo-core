@@ -239,18 +239,19 @@
   var REGIMEN = { general: 'Régimen General', mype: 'MYPE Tributario', rer: 'RER', nrus: 'Nuevo RUS' };
   var supuestos = null; // the owners' assumptions (Configurar), sent with Año and Mes
   function aprox(x) { return x && x.aproximado ? ' Aproximado: se corrige en Configurar.' : ''; }
-  function filasOperativa(k) {
+  function filasOperativa(k, aviso) {
+    aviso = aviso || '';
     if (!k || k.utilidad_operativa == null) return [{ nombre: 'Depreciación y utilidad operativa', falta: 'costo del café de ese período' }];
     var filas = [
       { nombre: 'Depreciación', valor: soles(k.depreciacion), explica: 'Lo que pierden de valor la camioneta y las máquinas en el período. No sale dinero del banco.',
         formula: '(Costo − valor al final) ÷ (años de uso × 12), por cada mes; los activos se registran en Configurar.' },
-      { nombre: 'Utilidad operativa', valor: soles(k.utilidad_operativa), luz: k.utilidad_operativa >= 0 ? 'g' : 'r',
-        explica: 'Lo que deja la operación después de gastar el desgaste de los activos.', formula: 'EBITDA − Depreciación.' },
-      { nombre: 'Margen operativo', valor: pct(k.margen_operativo), luz: k.margen_operativo == null ? '' : (k.margen_operativo >= 10 ? 'g' : (k.margen_operativo >= 0 ? 'o' : 'r')),
-        explica: 'De cada S/ 100 que entraron, cuánto deja la operación.', formula: 'Utilidad operativa ÷ Ingresos × 100.' }];
+      { nombre: 'Utilidad operativa', valor: soles(k.utilidad_operativa), luz: aviso ? '' : (k.utilidad_operativa >= 0 ? 'g' : 'r'),
+        explica: 'Lo que deja la operación después de gastar el desgaste de los activos.' + aviso, formula: 'EBITDA − Depreciación.' },
+      { nombre: 'Margen operativo', valor: pct(k.margen_operativo), luz: k.margen_operativo == null || aviso ? '' : (k.margen_operativo >= 10 ? 'g' : (k.margen_operativo >= 0 ? 'o' : 'r')),
+        explica: 'De cada S/ 100 que entraron, cuánto deja la operación.' + aviso, formula: 'Utilidad operativa ÷ Ingresos × 100.' }];
     if (Number(k.intereses) > 0) filas.push({ nombre: 'Intereses', valor: soles(k.intereses), explica: 'Intereses pagados de los préstamos.', formula: 'Suma de los intereses de los pagos de préstamos.' });
-    filas.push({ nombre: 'Utilidad antes de impuestos', valor: soles(k.utilidad_antes_impuestos), luz: k.utilidad_antes_impuestos >= 0 ? 'g' : 'r',
-      explica: 'La empresa no tiene préstamos: es igual a la utilidad operativa mientras no haya intereses.', formula: 'Utilidad operativa − Intereses.' },
+    filas.push({ nombre: 'Utilidad antes de impuestos', valor: soles(k.utilidad_antes_impuestos), luz: aviso ? '' : (k.utilidad_antes_impuestos >= 0 ? 'g' : 'r'),
+      explica: 'La empresa no tiene préstamos: es igual a la utilidad operativa mientras no haya intereses.' + aviso, formula: 'Utilidad operativa − Intereses.' },
       { nombre: 'Utilidad neta', falta: 'régimen tributario (para el impuesto a la renta)' });
     if (k.utilidad_neta != null && supuestos) {
       filas.pop();
@@ -259,8 +260,8 @@
         { nombre: 'Impuesto a la renta', valor: soles(k.impuesto_renta),
           explica: (REGIMEN[supuestos.regimen] || supuestos.regimen) + (supuestos.regimen === 'nrus' ? ': cuota fija, no se calcula sobre la utilidad.' : ', ' + num(supuestos.tasa_renta, 2) + ' %' + base + '.') + aprox(supuestos),
           formula: supuestos.regimen === 'rer' ? 'Ingresos × tasa.' : 'Utilidad antes de impuestos × tasa (nada si hay pérdida).' },
-        { nombre: 'Utilidad neta', valor: soles(k.utilidad_neta), luz: k.utilidad_neta >= 0 ? 'g' : 'r',
-          explica: 'Lo que gana la empresa al final, después de todo. Margen neto ' + pct(k.margen_neto) + '.' + aprox(supuestos),
+        { nombre: 'Utilidad neta', valor: soles(k.utilidad_neta), luz: aviso ? '' : (k.utilidad_neta >= 0 ? 'g' : 'r'),
+          explica: 'Lo que gana la empresa al final, después de todo. Margen neto ' + pct(k.margen_neto) + '.' + aprox(supuestos) + aviso,
           formula: 'Utilidad antes de impuestos − Impuesto a la renta.' });
     }
     return filas;
@@ -388,16 +389,15 @@
     var t = d.total || {}, a = d.anterior || {}, desde = d.datos_desde || {}, meses = d.meses || [];
     var k = d.costos || {}, km = d.costos_meses || [];
     supuestos = d.supuestos || null;
-    // The gastos are in the app only from a date: before it, EBITDA and the profits do not subtract them.
-    var avisoGastos = desde.gastos && k.costos_desde && String(desde.gastos) > String(k.costos_desde)
-      ? ' Ojo: los gastos están en la app desde el ' + fecha(desde.gastos) + '; antes de esa fecha no se restan, así que este número sale más alto de lo real.' : '';
+    // The coffee in stock on 1 January is not recorded: the profit does not subtract it.
+    var aviso = k.falta_cafe_inicial && k.costo_ventas != null ? ' Ojo: falta el café que ya había el 1 de enero; este número sale más alto de lo real.' : '';
     var c = $('content'); c.textContent = '';
     var hayAntes = (a.ventas || 0) + (a.entro || 0) + (a.salio || 0) > 0;
     function vs(x, y) { return hayAntes ? cambio(x, y).replace('mes anterior', 'año anterior') : ''; }
     var cinco = el('div', 'five');
     cinco.append(
       tile('Ingresos del año', soles(t.ventas), 'de la cuenta BCP' + (hayAntes ? ' · ' + vs(t.ventas, a.ventas) : '')),
-      tile('Margen bruto', pct(k.margen_bruto), k.costos_desde ? 'desde ' + fecha(k.costos_desde) : 'falta el costo del café'),
+      tile('Margen bruto', pct(k.margen_bruto), k.costo_ventas == null ? 'falta el costo del café' : (aviso ? 'falta el café del 1 de enero' : '')),
       tile('Gastos operativos', soles(t.gastos_operativos), 'desde ' + fecha(desde.gastos)),
       tile('Flujo de caja operativo', soles(t.flujo_operativo), 'desde ' + fecha(desde.banco)),
       tile('Efectivo en el banco', soles(d.efectivo), d.anio === actual.y ? 'hoy' : 'al cierre del año'));
@@ -430,44 +430,42 @@
       { nombre: 'Rendimiento de tueste', valor: t.rendimiento != null ? num(t.rendimiento, 1) + ' %' : '—',
         luz: t.rendimiento == null ? '' : (t.rendimiento >= 80 ? 'g' : (t.rendimiento >= 75 ? 'o' : 'r')),
         explica: num(t.kg_verde_tostado, 1) + ' kg verde → ' + num(t.kg_tostado, 1) + ' kg tostado en el año.', formula: 'Kg tostados ÷ kg verdes × 100.' },
-      { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), explica: num(k.kg_vendidos, 1) + ' kg vendidos en el año' +
-          (k.meses_sin_costo ? '; ' + k.meses_sin_costo + ' mes(es) con ingresos no tienen costo y no se cuentan en el margen.' : '.') +
-          (function () { var e = km.map(function (x, i) { return x.costo_estimado ? MESES[Number(String((meses[i] || {}).mes).slice(5, 7)) - 1] : null; }).filter(Boolean);
-            return e.length ? ' Estimados (sin tuestes registrados): ' + e.join(', ') + '.' : ''; })(),
-        formula: 'Suma del costo de ventas de cada mes (kg vendidos × costo por kg tostado de ese tiempo + empaque).' },
-      { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta == null ? '' : (k.utilidad_bruta >= 0 ? 'g' : 'r'),
-        explica: 'Ingresos de los meses con costo − su costo de ventas.', formula: 'Ingresos (meses con costo) − Costo de ventas.' },
-      { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: luzMargen(k.margen_bruto), explica: 'De cada S/ 100 que entraron, cuánto queda después del café.',
-        formula: 'Utilidad bruta ÷ Ingresos de los meses con costo × 100.' },
-      { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null || avisoGastos ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
-        explica: 'Margen EBITDA ' + pct(k.margen_ebitda) + '. La ganancia de la operación antes de depreciación, intereses e impuestos.' + avisoGastos,
-        formula: 'Suma del EBITDA de cada mes con costo.' }
-    ], filasOperativa(k), [
-      { nombre: 'ROA antes de impuestos', valor: pct(k.roa_antes_impuestos), luz: k.roa_antes_impuestos == null || avisoGastos ? '' : (k.roa_antes_impuestos >= 10 ? 'g' : (k.roa_antes_impuestos >= 0 ? 'o' : 'r')),
+      { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), explica: 'Lo que costó el café vendido (' + num(k.kg_vendidos, 1) + ' kg en los pedidos). Es el mismo cálculo que en Estados.' +
+          (aviso ? ' Ojo: falta el café que ya había el 1 de enero; el costo real es más alto.' : ''),
+        formula: 'Compras de café + gastos de la finca + gastos que van al café − café verde y pergamino que quedan.' },
+      { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta == null || aviso ? '' : (k.utilidad_bruta >= 0 ? 'g' : 'r'),
+        explica: 'Ingresos del año − costo de ventas.' + aviso, formula: 'Ingresos − Costo de ventas.' },
+      { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: aviso ? '' : luzMargen(k.margen_bruto), explica: 'De cada S/ 100 que entraron, cuánto queda después del café.' + aviso,
+        formula: 'Utilidad bruta ÷ Ingresos × 100.' },
+      { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null || aviso ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
+        explica: 'Margen EBITDA ' + pct(k.margen_ebitda) + '. La ganancia de la operación antes de depreciación, intereses e impuestos.' + aviso,
+        formula: 'Utilidad bruta − gastos operativos que no están ya en el costo del café.' }
+    ], filasOperativa(k, aviso), [
+      { nombre: 'ROA antes de impuestos', valor: pct(k.roa_antes_impuestos), luz: k.roa_antes_impuestos == null || aviso ? '' : (k.roa_antes_impuestos >= 10 ? 'g' : (k.roa_antes_impuestos >= 0 ? 'o' : 'r')),
         explica: 'Cuánto rinden los activos de la empresa: banco ' + soles((k.activos || {}).banco) + ' · café verde ' + soles((k.activos || {}).cafe_verde) +
-          ' · camioneta y máquinas ' + soles((k.activos || {}).activos_fijos) + '. Sin lo que nos deben ni el café tostado.' + avisoGastos,
+          ' · camioneta y máquinas ' + soles((k.activos || {}).activos_fijos) + '. Sin lo que nos deben ni el café tostado.' + aviso,
         formula: 'Utilidad antes de impuestos del año ÷ (banco + café verde + activos fijos hoy) × 100.' },
       k.roa != null
-        ? { nombre: 'ROA', valor: pct(k.roa), luz: k.roa == null || avisoGastos ? '' : (k.roa >= 10 ? 'g' : (k.roa >= 0 ? 'o' : 'r')),
-            explica: 'Cuánto gana la empresa por cada S/ 100 de activos, después de impuestos.' + aprox(supuestos) + avisoGastos,
+        ? { nombre: 'ROA', valor: pct(k.roa), luz: k.roa == null || aviso ? '' : (k.roa >= 10 ? 'g' : (k.roa >= 0 ? 'o' : 'r')),
+            explica: 'Cuánto gana la empresa por cada S/ 100 de activos, después de impuestos.' + aprox(supuestos) + aviso,
             formula: 'Utilidad neta del año ÷ (banco + café verde + activos fijos hoy) × 100.' }
         : { nombre: 'ROA', falta: 'régimen tributario (en Configurar)' },
       k.roe != null
-        ? { nombre: 'ROE', valor: pct(k.roe), luz: k.roe == null || avisoGastos ? '' : (k.roe >= 15 ? 'g' : (k.roe >= 0 ? 'o' : 'r')),
+        ? { nombre: 'ROE', valor: pct(k.roe), luz: k.roe == null || aviso ? '' : (k.roe >= 15 ? 'g' : (k.roe >= 0 ? 'o' : 'r')),
             explica: 'Cuánto ganan los dueños por cada S/ 100 que tienen en la empresa (patrimonio inicial ' + soles((d.patrimonio || {}).total) + ').' +
-              aprox(d.patrimonio) + aprox(supuestos) + avisoGastos,
+              aprox(d.patrimonio) + aprox(supuestos) + aviso,
             formula: 'Utilidad neta del año ÷ (capital + resultados acumulados al inicio) × 100.' }
         : { nombre: 'ROE', falta: 'patrimonio inicial (en Configurar)' },
       k.valor_empresa != null
         ? { nombre: 'Valor de la empresa', valor: soles(k.valor_empresa),
-            explica: 'Una referencia de cuánto vale la empresa: EBITDA del año × ' + num(supuestos.multiplo, 1) + ' veces.' + aprox(supuestos) + avisoGastos,
+            explica: 'Una referencia de cuánto vale la empresa: EBITDA del año × ' + num(supuestos.multiplo, 1) + ' veces.' + aprox(supuestos) + aviso,
             formula: 'EBITDA del año × múltiplo (en Configurar).' }
         : { nombre: 'Valor de la empresa', falta: 'el múltiplo (en Configurar)' }
     ]);
     resultados.forEach(function (x) { if (!x.falta) x.detalle = det[DETALLE[x.nombre]]; });
     c.append(grupo('Resultado del año', resultados));
     // Month by month: the trend of the year.
-    c.append(el('h2', '', 'Mes a mes'));
+    c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'El costo y el margen de cada mes son una estimación (kg vendidos × costo por kg), así que no suman el costo del año.'));
     var max = Math.max.apply(null, meses.map(function (m) { return Number(m.ventas) || 0; }).concat([1]));
     var box = el('div', 'scroll'), tb = el('table', 'meses'), head = el('tr');
     ['Mes', '', 'Ingresos', 'Costo de ventas', 'Margen bruto', 'Compras', 'Gastos', 'Entró', 'Salió'].forEach(function (h) { head.append(el('th', '', h)); });

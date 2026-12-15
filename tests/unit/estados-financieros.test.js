@@ -111,6 +111,24 @@ describe('the three statements', () => {
     expect(f.diferencia_por_aclarar).toBe(round2(f.banco_fin - f.efectivo_final_registros));
   });
 
+  // General Manager, 15 Dec 2026: Año calculates the cost "the same way" as Estados.
+  test('Año shows the same cost and profit as the income statement, and says the coffee of 1 January is missing', () => {
+    const k = ef.yearWithStatements({ ...year, costos: { kg_vendidos: 7, costo_ventas: 1, activos: { total: 1000 } } }, data, calc).costos, r = s.resultados;
+    for (const c of ['ventas', 'costo_ventas', 'utilidad_bruta', 'margen_bruto', 'ebitda', 'depreciacion', 'utilidad_operativa', 'utilidad_antes_impuestos']) expect([c, k[c]]).toEqual([c, r[c]]);
+    if (r.utilidad_neta !== null) expect(k.utilidad_neta).toBe(r.utilidad_neta);
+    expect(k.gastos_operativos_netos).toBe(r.gastos_operativos);
+    const p = k.costo_partes;
+    expect(p.compras + p.finca + p.gastos_al_costo - p.queda_verde - p.queda_pergamino).toBeCloseTo(k.costo_ventas, 2);
+    expect(p.finca).toBe(120); // the farm's coffee costs its gastos, not a market price too
+    expect(k.falta_cafe_inicial).toBe(true);
+    expect(k.kg_vendidos).toBe(7);
+  });
+  test('a year without compras has no cost or profit, never an invented one', () => {
+    const k = ef.yearWithStatements({ ...year, anio: 2025, costos: { kg_vendidos: 0 } }, { ...data, history: [], purchases: [] }, calc).costos;
+    expect(k.costo_ventas).toBeNull();
+    expect(k.utilidad_operativa).toBeUndefined();
+  });
+
   test('without today\'s position the balance says so', () => {
     const t = ef.statements(year, null, data, calc);
     expect(t.balance.sin_posicion).toBe(true);
