@@ -361,15 +361,16 @@ function coffee(data, calc) {
 const SOURCES = {
   lots: (f) => `green_lots?roastery_farm_id=eq.${f}&select=id,lot_code,current_kg,initial_kg,arrived_at,cost_cents_per_kg`,
   estimates: (f) => `green_lot_estimates?business_id=eq.${f}&status=neq.reversed&select=id,green_lot_id,green_kg,delivery_id,created_at`,
-  purchases: (f) => `purchases?business_id=eq.${f}&status=neq.cancelled&select=id,delivery_id,total,kg,purchase_date,coffee_state`,
+  purchases: (f) => `purchases?business_id=eq.${f}&status=neq.cancelled&select=id,delivery_id,total,kg,purchase_date,coffee_state,farmer_id,buyer_id`,
   roasts: (f) => `roast_events?farm_id=eq.${f}&status=eq.completed&select=id,green_lot_id,green_in_kg,roasted_out_kg,roasted_at`,
-  items: (f) => `order_items?farm_id=eq.${f}&select=id,unit,pack_size,quantity,line_total_cents,orders!inner(created_at,status),products(unit,pack_size,price_cents)`,
+  items: (f) => `order_items?farm_id=eq.${f}&select=id,unit,pack_size,quantity,line_total_cents,product_name,orders!inner(created_at,status,customer_name,payment_status,subtotal_cents,discount_cents),products(unit,pack_size,price_cents)`,
   products: (f) => `products?farm_id=eq.${f}&select=id,name,unit,pack_size,price_cents,status,green_lot_id`,
   expenses: (f) => `expenses?business_id=eq.${f}&select=id,amount,expense_date,status,cost_centre,category,supplier_party_id,is_investment`,
   history: (f) => `purchase_history?business_id=eq.${f}&select=id,purchase_date,coffee_state,kg,total,supplier_name`,
   buckets: (f) => `cost_category_buckets?business_id=eq.${f}&select=id,category,bucket,set_at`,
   roles: (f) => `staff_cost_roles?business_id=eq.${f}&select=id,party_id,bucket,set_at`,
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
+  parties: (f) => `parties?business_id=eq.${f}&select=id,name`, // the names of the farmers (resumen-anio.js)
   assets: (f) => `fixed_assets?business_id=eq.${f}&select=id,name,kind,purchase_date,cost,useful_life_years,residual_value,status,retired_on`,
   loanPayments: (f) => `loan_payments?business_id=eq.${f}&select=id,payment_date,principal,interest,status`,
   // For the Estados financieros (estados-financieros.js): parchment in stock, owners' withdrawals and loans.

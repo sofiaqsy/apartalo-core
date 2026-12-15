@@ -64,6 +64,7 @@
   table.meses { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 12px; overflow: hidden; }
   table.meses th, table.meses td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
   table.meses th { color: var(--muted); font-weight: 500; border-top: 0; }
+  table.meses.res td:first-child { white-space: normal; min-width: 130px; }
   table.meses tr.tot td { font-weight: 700; border-top: 2px solid var(--muted); }
   table.meses td:first-child, table.meses th:first-child { text-align: left; }
   .scroll { overflow-x: auto; }
@@ -464,6 +465,7 @@
     ]);
     resultados.forEach(function (x) { if (!x.falta) x.detalle = det[DETALLE[x.nombre]]; });
     c.append(grupo('Resultado del año', resultados));
+    pintarResumen(c, d.resumen || {}, d.anio);
     // Month by month: the trend of the year.
     // Entró and Salió (the bank) come first, so they are always in view, and there is no Ingresos column (General Manager, 15 Dec 2026).
     c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'Entró y Salió son los totales del banco. Entró incluye los aportes de los dueños; el margen bruto se calcula sin ellos. El costo de ventas no es dinero que salió ese mes: es una estimación (kg vendidos × costo por kg), y los meses no suman el costo del año: el total muestra el costo del año, el mismo de arriba.'));
@@ -487,6 +489,47 @@
       .forEach(function (v) { tot.append(el('td', '', v)); });
     tb.append(tot);
     box.append(tb); c.append(box);
+  }
+
+  // Ventas and Compras of the year (General Manager, 15 Dec 2026). The rules are in the server (core/services/resumen-anio.js).
+  function pintarResumen(c, r, cual) {
+    function kilos(v) { return v ? num(v, 1) : '—'; }
+    function tabla(cabeza, filas, total) {
+      var box = el('div', 'scroll'), tb = el('table', 'meses res'), head = el('tr');
+      cabeza.forEach(function (h) { head.append(el('th', '', h)); });
+      tb.append(head);
+      filas.concat([total]).forEach(function (f, i) {
+        var tr = el('tr', i === filas.length ? 'tot' : '');
+        f.forEach(function (v) { tr.append(el('td', '', v)); });
+        tb.append(tr);
+      });
+      box.append(tb); return box;
+    }
+    var v = r.ventas, k = r.compras;
+    if (v) {
+      c.append(grupo('Ventas ' + cual, [
+        { nombre: 'Pedidos del año', valor: soles(v.monto), explica: 'Lo que se vendió según los pedidos, con su descuento y sin los cancelados.' +
+            (v.sin_pagar > 0 ? ' Sin pagar: ' + soles(v.sin_pagar) + '.' : '') + (v.pagado_en_parte > 0 ? ' Pagados en parte: pedidos por ' + soles(v.pagado_en_parte) + '.' : '') }
+      ].concat(v.diferencia == null ? [] : [
+        { nombre: 'Ingresos en el banco', valor: soles(v.ingresos), explica: 'Dinero que entró a la cuenta, sin aportes de los dueños ni préstamos. Con este número se calcula la utilidad.' },
+        { nombre: v.diferencia >= 0 ? 'En el banco, sin pedido del año' : 'En pedidos, no está en el banco', valor: soles(Math.abs(v.diferencia)), luz: Math.abs(v.diferencia) >= 1000 ? 'o' : 'g',
+          explica: v.diferencia >= 0 ? 'Puede ser venta sin pedido registrado, pago de pedidos de otro año o un depósito que no es venta.' + (v.sin_pagar > 0 ? ' La diferencia real es mayor, porque hay pedidos sin pagar.' : '')
+            : 'Pedidos sin pagar, pagados en efectivo o pagados en otro año.' }
+      ]).concat([
+        { nombre: 'Precio promedio por kg', valor: soles(v.precio_kg), explica: num(v.kg, 1) + ' kg vendidos, tostado y verde juntos.' + (v.kg_sin_precio > 0 ? ' No cuenta ' + num(v.kg_sin_precio, 1) + ' kg que salieron a S/ 0.' : '') }
+      ])));
+      var fv = function (x) { return [x.nombre, soles(x.monto), pct(x.pct), kilos(x.kg), soles(x.precio_kg)]; }, tv = ['Total', soles(v.monto), '100 %', kilos(v.kg), soles(v.precio_kg)];
+      c.append(el('h3', '', 'Por cliente'), tabla(['Cliente', 'Ventas', '%', 'Kg', 'S/ por kg'], v.clientes.map(fv), tv));
+      c.append(el('h3', '', 'Por producto'), tabla(['Producto', 'Ventas', '%', 'Kg', 'S/ por kg'], v.productos.map(fv), tv));
+    }
+    if (k) {
+      c.append(el('h2', '', 'Compras de café ' + cual));
+      if (k.cinco_pct != null || k.sin_precio) c.append(el('p', 'note', (k.cinco_pct != null ? 'Los 5 proveedores más grandes son el ' + pct(k.cinco_pct) + ' de las compras. ' : '') +
+        (k.sin_precio ? (k.sin_precio === 1 ? '1 compra sin precio cuenta' : k.sin_precio + ' compras sin precio cuentan') + ' en los kg, no en soles.' : '')));
+      var fk = function (x) { return [x.nombre, soles(x.monto), pct(x.pct), kilos(x.kg_pergamino), soles(x.precio_pergamino), kilos(x.kg_cerezo), soles(x.precio_cerezo)]; };
+      c.append(tabla(['Proveedor', 'Compras', '%', 'Kg pergamino', 'S/ por kg', 'Kg cerezo', 'S/ por kg'], k.proveedores.map(fk),
+        ['Total', soles(k.monto), '100 %', kilos(k.kg_pergamino), soles(k.precio_pergamino), kilos(k.kg_cerezo), soles(k.precio_cerezo)]));
+    }
   }
 
   // A month's bank movements by category (General Manager, 15 Dec 2026). The rules are in the server

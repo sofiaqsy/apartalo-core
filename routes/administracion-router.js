@@ -16,6 +16,7 @@ const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
+const { resumenAnio } = require('../core/services/resumen-anio');
 const ingresosBanco = require('../core/services/ingresos-banco');
 const comprasCafe = require('../core/services/compras-cafe');
 const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
@@ -759,7 +760,10 @@ function createAdministracionRouter({
       } catch (err) {
         console.error('Salud: sin el detalle del año:', err.message);
       }
-      return res.json(detalle ? { ...year, detalle } : year);
+      // Ventas and Compras of the year (resumen-anio.js): also only a help.
+      let resumen = null;
+      try { resumen = calc ? resumenAnio(year, calc.datos) : null; } catch (err) { console.error('Salud: sin el resumen del año:', err.message); }
+      return res.json({ ...year, ...(detalle ? { detalle } : {}), ...(resumen ? { resumen } : {}) });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
