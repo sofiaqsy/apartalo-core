@@ -1,5 +1,5 @@
 // Bank history matched with its records (General Manager, 15 Dec 2026).
-const { emparejar, historiaDelBanco } = require('../../core/services/historia-banco');
+const { emparejar, registrosDeCompras, historiaDelBanco } = require('../../core/services/historia-banco');
 const l = (id, fecha, monto, operacion) => ({ id, fecha, monto: -monto, operacion });
 const r = (fecha, monto, operacion, n) => ({ fecha, monto, operacion, n });
 const ver = m => Object.fromEntries([...m].map(([id, x]) => [id, `${x.registro.n}:${x.como}`]));
@@ -22,8 +22,17 @@ describe('emparejar', () => {
   });
   test('without number: only when exactly one fits; with two nothing is guessed; another number never fits', () => {
     expect(ver(emparejar([l(1, '2026-05-21', 800, '5')], [r('2026-05-23', 800, '', 'a')]))).toEqual({ 1: 'a:monto' });
-    expect(emparejar([l(1, '2026-05-21', 800), l(2, '2026-05-22', 800)], [r('2026-05-23', 800, '', 'a')]).size).toBe(0);
+    expect(emparejar([l(1, '2026-05-22', 800), l(2, '2026-05-22', 800)], [r('2026-05-23', 800, '', 'a')]).size).toBe(0);
     expect(emparejar([l(1, '2026-05-21', 50, '8')], [r('2026-05-21', 50, '9', 'a')]).size).toBe(0);
+  });
+  test('the nearest day first; equal payments of one day one each; a record paid with two transfers of the same day', () => {
+    expect(ver(emparejar([l(1, '2026-05-01', 90, '1'), l(2, '2026-05-03', 90, '2')], [r('2026-05-02', 90, '', 'a'), r('2026-05-04', 90, '', 'b')]))).toEqual({});
+    expect(ver(emparejar([l(1, '2026-05-01', 90, '1'), l(2, '2026-05-04', 90, '2')], [r('2026-05-02', 90, '', 'a'), r('2026-05-04', 90, '', 'b')]))).toEqual({ 1: 'a:monto', 2: 'b:monto' });
+    expect(ver(emparejar([l(1, '2026-05-01', 70, '1'), l(2, '2026-05-01', 70, '2')], [r('2026-05-01', 70, '', 'a'), r('2026-05-01', 70, '', 'b')]))).toEqual({ 1: 'a:monto', 2: 'b:monto' });
+    expect(emparejar([l(1, '2026-05-01', 70, '1'), l(2, '2026-05-01', 70, '2'), l(3, '2026-05-01', 70, '3')], [r('2026-05-01', 70, '', 'a'), r('2026-05-01', 70, '', 'b')]).size).toBe(0);
+    expect(ver(emparejar([l(1, '2026-05-01', 400, '1'), l(2, '2026-05-01', 400, '2')], [r('2026-05-01', 800, '', 'a')]))).toEqual({ 1: 'a:monto', 2: 'a:monto' });
+    expect(emparejar([l(1, '2026-05-01', 400), l(2, '2026-05-01', 400), l(3, '2026-05-01', 400)], [r('2026-05-01', 800, '', 'a')]).size).toBe(0);
+    expect(emparejar([l(1, '2026-05-01', 300), l(2, '2026-05-02', 500)], [r('2026-05-01', 800, '', 'a')]).size).toBe(0);
   });
   test('a record explains one line only, and an adelanto can name several numbers', () => {
     expect(ver(emparejar([l(1, '2026-05-22', 100, '5'), l(2, '2026-05-22', 100, '6')], [r('2026-05-22', 100, '4, 5', 'a')]))).toEqual({ 1: 'a:operacion' });
@@ -36,8 +45,18 @@ test('reads payments, adelantos and the old compras; an adelanto part with its o
     advance_parts: [{ id: 9, advance_id: 'ADV-902', part_date: '2026-05-23', amount: 700, bank_reference: '4321' }, { id: 8, advance_id: 'ADV-901', part_date: '2026-05-23', amount: 700, bank_reference: '4321' }],
     advances: [{ id: 'ADV-901' }],
     purchase_history: [{ id: 4, purchase_date: '2026-05-03', total: 333.5, supplier_name: 'Proveedor A' }] };
-  const m = await historiaDelBanco({ leer: async x => t[x], cuenta: 'AC-01', desde: '2026-05-01', hasta: '2026-05-31', esCargo: d => d.startsWith('IMPUESTO') });
+  const m = await historiaDelBanco({ leer: async x => { if (!t[x]) throw Object.assign(new Error('db'), { respuesta: { status: 404 } }); return t[x]; }, cuenta: 'AC-01', desde: '2026-05-01', hasta: '2026-05-31', esCargo: d => d.startsWith('IMPUESTO') });
   expect(m.get(1).registro.pago.id).toBe('PY-1');
   expect(m.get(2).registro.pago).toEqual({ kind: 'purchase', counterparty_name: 'Proveedor A' });
   expect(m.has(3)).toBe(false);
+});
+
+test('old compras by operation number: two in one transfer, one in two transfers, never more than their total', () => {
+  const c = (id, total) => ({ id, purchase_date: '2026-05-14', total, supplier_name: 'Proveedor A' }), o = (purchase_history_id, operation_number) => ({ purchase_history_id, operation_number });
+  const regs = registrosDeCompras([c(1, 400), c(2, 300), c(3, 900), c(4, 80)], [o(1, '7111222'), o(2, '7111222'), o(3, '7333444'), o(3, '7555666')]);
+  const m = emparejar([l('a', '2026-05-14', 650, '111222'), l('b', '2026-05-10', 500, '333444'), l('c', '2026-05-16', 400, '555666'), l('d', '2026-05-15', 80, '9')], regs);
+  expect([...m].map(([id, x]) => [id, x.registro.parte, x.como])).toEqual([
+    ['a', 'Proveedor A · parte de 2 compras por S/ 700.00', 'operacion'], ['b', 'Proveedor A · parte de S/ 900.00', 'operacion'],
+    ['c', 'Proveedor A · parte de S/ 900.00', 'operacion'], ['d', 'Proveedor A · parte de S/ 80.00', 'monto']]);
+  expect(emparejar([l('a', '2026-05-14', 701, '111222')], regs).size).toBe(0);
 });
