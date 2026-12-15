@@ -38,3 +38,17 @@ test('the detail adds up to the new total, one line per supplier', async () => {
   const d = await leerDetalleAnio({ db: async p => ({ ok: true, data: filas[p.split('?')[0]] || [] }), farmId: 'f', year, historia: hoja });
   expect(d.compras.map(x => [x.nombre, x.monto])).toEqual([['Beto', 200.2], ['Ana Luz Rojas', 130.1]]);
 });
+
+test('a row of the sheet without a price does not count when the app has the same coffee with its price', () => {
+  const { historiaSinRepetidas } = require('../../core/services/compras-cafe');
+  const personas = [{ id: 'p', name: 'Ana  Rojas' }], app = { farmer_id: 'p', coffee_state: 'parchment', kg: '50.0', total: 800, purchase_date: '2026-11-10' };
+  const fila = { supplier_name: 'ana rojas', coffee_state: 'parchment', kg: 50, total: null, purchase_date: '2026-06-01' };
+  expect(historiaSinRepetidas([fila], [app], personas)).toEqual([]);
+  // One compra takes out one row, and only when everything is the same.
+  expect(historiaSinRepetidas([fila, { ...fila, id: 2 }], [app], personas)).toHaveLength(1);
+  for (const otra of [{ total: 700 }, { kg: 51 }, { coffee_state: 'cherry' }, { supplier_name: 'Beto' }, { supplier_name: '' }, { purchase_date: '2026-11-11' }]) {
+    expect(historiaSinRepetidas([{ ...fila, ...otra }], [app], personas)).toHaveLength(1);
+  }
+  expect(historiaSinRepetidas([fila], [{ ...app, total: null }], personas)).toHaveLength(1);
+  expect(historiaSinRepetidas(undefined, undefined, undefined)).toEqual([]);
+});

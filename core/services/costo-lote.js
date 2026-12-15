@@ -10,6 +10,8 @@
 //   2. The roaster's pay (Misael) is roasting cost; the seller's pay (Obed) is a selling gasto.
 //   3. The coffee bought before the app is priced from the old compras sheet.
 
+const { historiaSinRepetidas } = require('./compras-cafe');
+
 const GREEN_FROM_PARCHMENT = 0.8; // the factor the app uses for every Blend compra (Producción, 4 Nov 2026)
 const LIMA_OFFSET_MS = 5 * 3600 * 1000; // Peru is UTC−5 all year
 
@@ -396,7 +398,8 @@ async function loadData(farmId, { fetchImpl, url, key }) {
   }
   const keys = Object.keys(SOURCES);
   const lists = await Promise.all(keys.map((k) => all(SOURCES[k](farmId))));
-  return Object.fromEntries(keys.map((k, i) => [k, lists[i]]));
+  const data = Object.fromEntries(keys.map((k, i) => [k, lists[i]]));
+  return { ...data, history: historiaSinRepetidas(data.history, data.purchases, data.parties) };
 }
 
 const todayLima = (now = Date.now()) => new Date(now - LIMA_OFFSET_MS).toISOString().slice(0, 10);

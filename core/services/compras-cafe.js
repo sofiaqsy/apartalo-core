@@ -6,6 +6,9 @@
 //   1. A compra of the sheet counts on its date, with its total. One without a price counts nothing until it has one.
 //   2. The sheet's rows that were also registered in the app were left out when it was imported, so nothing counts twice.
 //   3. The sheet wrote some names short: a name of two words or more that begins exactly one longer name is that person.
+//   4. A row of the sheet without a price is the same coffee as a compra of the app when the supplier, the kind of coffee
+//      and the kilos are the same and the app's date is that day or later: the app dates a compra the day it gets its
+//      price (General Manager, 15 Dec 2026). The app's one counts; the sheet's row stays in the database as it is.
 const n0 = v => Number(v) || 0;
 const cents = v => Math.round(v * 100) / 100;
 const day = v => String(v || '').slice(0, 10);
@@ -56,4 +59,19 @@ function unirNombres(filas) {
   return filas.map(f => ({ ...f, nombre: de.get(clave(f.nombre)) }));
 }
 
-module.exports = { monthWithHistory, yearWithHistory, delAnio, unirNombres };
+// Rule 4. Each compra of the app takes out one row of the sheet at most.
+function historiaSinRepetidas(historia, compras, personas) {
+  const clave = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const nombres = new Map((personas || []).map(p => [p.id, clave(p.name)]));
+  const libres = (compras || []).filter(c => c.total !== null && c.total !== undefined);
+  return (historia || []).filter(h => {
+    if (h.total !== null && h.total !== undefined) return true;
+    const i = libres.findIndex(c => clave(h.supplier_name) && nombres.get(c.farmer_id || c.buyer_id) === clave(h.supplier_name)
+      && c.coffee_state === h.coffee_state && n0(c.kg) === n0(h.kg) && day(c.purchase_date) >= day(h.purchase_date));
+    if (i < 0) return true;
+    libres.splice(i, 1);
+    return false;
+  });
+}
+
+module.exports = { historiaSinRepetidas, monthWithHistory, yearWithHistory, delAnio, unirNombres };
