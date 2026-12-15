@@ -308,7 +308,7 @@
         formula: 'Suma de los gastos del mes (no anulados, sin los marcados como inversión).' },
       { nombre: 'Compras de café', valor: soles(f.compras), vs: cambio(f.compras, a.compras),
         explica: 'Café comprado en el mes. No es el costo de ventas: ese café se vende después.',
-        formula: 'Suma del total de las compras con precio del mes, sin anuladas.' }
+        formula: 'Suma del total de las compras con precio del mes, de la hoja de compras y de la app, sin anuladas.' }
     ].concat(filasCosto(k, f.ventas, function (x, key) { return cambio(x, ka[key]); }),
       filasOperativa(k))));
 
@@ -416,7 +416,7 @@
     var resultados = [
       { nombre: 'Ingresos', valor: soles(t.ventas), vs: vs(t.ventas, a.ventas), explica: 'Dinero que entró a la cuenta BCP en el año, sin aportes de los dueños ni préstamos.',
         formula: 'Entró al banco − Aportes de los dueños − Préstamos recibidos, sumado mes a mes.' },
-      { nombre: 'Compras de café', valor: soles(t.compras), explica: 'Café comprado en el año (registrado en la app).', formula: 'Suma de las compras con precio del año.' },
+      { nombre: 'Compras de café', valor: soles(t.compras), explica: 'Café comprado en el año: hoja de compras y app.', formula: 'Suma de las compras con precio del año, de la hoja de compras y de la app.' },
       { nombre: 'Gastos operativos', valor: soles(t.gastos_operativos), explica: 'Gastos del año sin inversiones.', formula: 'Suma de los gastos registrados del año, sin los de inversión.' },
       { nombre: 'Inversiones pagadas', valor: soles(t.inversiones), explica: 'Pagos de gastos marcados como inversión.', formula: 'Suma de los pagos de inversiones del año.' }
     ].concat(det.finca ? [{ nombre: 'La finca en el año', valor: soles(det.finca_total),

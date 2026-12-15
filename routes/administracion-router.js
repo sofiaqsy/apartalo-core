@@ -17,6 +17,7 @@ const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
 const ingresosBanco = require('../core/services/ingresos-banco');
+const comprasCafe = require('../core/services/compras-cafe');
 const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
 const { movimientosMes } = require('../core/services/movimientos-mes');
 const { leerDetalleAnio } = require('../core/services/detalle-anio');
@@ -731,7 +732,7 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       // The database answered, so the person is an owner: the costs are calculated here (costo-lote.js).
       const calc = await calculadoraCostos(req);
-      const mesBanco = ingresosBanco.monthFromBank(r.data, calc ? calc.loans : []);
+      const mesBanco = comprasCafe.monthWithHistory(ingresosBanco.monthFromBank(r.data, calc ? calc.loans : []), calc ? calc.history : []);
       return res.json(calc ? costoLote.healthMonth(mesBanco, calc) : mesBanco);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
@@ -748,13 +749,13 @@ function createAdministracionRouter({
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
-      const anioBanco = ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []);
+      const anioBanco = comprasCafe.yearWithHistory(ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []), calc ? calc.history : []);
       const year = calc ? costoLote.healthYear(anioBanco, calc) : anioBanco;
       // What is inside each result (detalle-anio.js). It is only a help: without it the page still shows the results.
       let detalle = null;
       try {
         const conCosto = (year.costos_meses || []).map((c, i) => (c.costo_ventas !== null ? year.meses[i].mes : null)).filter(Boolean);
-        detalle = await leerDetalleAnio({ db: path => db(req, path), farmId: req.admin.farmId, year,
+        detalle = await leerDetalleAnio({ db: path => db(req, path), farmId: req.admin.farmId, year, historia: calc ? calc.history : [],
           depreciacion: calc ? calc.depreciationByAsset(conCosto.map(m => String(m).slice(0, 10))) : null });
       } catch (err) {
         console.error('Salud: sin el detalle del año:', err.message);

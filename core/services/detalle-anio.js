@@ -13,6 +13,8 @@
  *  - Below the cost of sales only the months with a cost count, as in healthYear (costo-lote.js).
  * A line is { nombre, monto } in soles, { nombre, kg } or { nombre, pct }; `partes` are the lines inside it.
  */
+const { delAnio, unirNombres } = require('./compras-cafe');
+
 const n0 = v => Number(v) || 0;
 const cents = v => Math.round((n0(v) + Number.EPSILON) * 100) / 100;
 const menos = v => cents(0 - cents(v)); // never −0
@@ -108,7 +110,8 @@ function detalleAnio(year, datos, depreciacion = null) {
 }
 
 // Reads the year's records with the person's own login (the route checked the owner) and returns detalleAnio.
-async function leerDetalleAnio({ db, farmId, year, depreciacion }) {
+// `historia`: the old compras sheet (compras-cafe.js), or nothing when it could not be read.
+async function leerDetalleAnio({ db, farmId, year, depreciacion, historia = [] }) {
   if (!year || !year.total) return null;
   const desde = `${year.anio}-01-01`, hasta = String(year.hasta || `${year.anio}-12-31`).slice(0, 10), pagina = 1000;
   const leer = async (tabla, filtros) => {
@@ -136,7 +139,8 @@ async function leerDetalleAnio({ db, farmId, year, depreciacion }) {
   return detalleAnio(year, {
     gastos,
     inversiones: pagos.filter(p => deInversion.has(p.expense_id)).map(p => ({ ...deInversion.get(p.expense_id), amount: p.amount })),
-    compras: compras.filter(c => c.total !== null).map(c => ({ amount: c.total, nombre: personas.get(c.farmer_id || c.buyer_id) || 'Sin proveedor' })),
+    compras: unirNombres([...compras.filter(c => c.total !== null).map(c => ({ amount: c.total, nombre: personas.get(c.farmer_id || c.buyer_id) || 'Sin proveedor' })),
+      ...delAnio(historia, year.anio).map(h => ({ amount: h.total, nombre: h.supplier_name || 'Sin proveedor' }))]),
     aportes,
   }, depreciacion);
 }

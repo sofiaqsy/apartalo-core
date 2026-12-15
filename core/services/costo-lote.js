@@ -226,7 +226,7 @@ function costCalculator(data, { today }) {
   const equity = eq ? { fecha: eq.opening_date, capital: n0(eq.capital), resultados: n0(eq.retained_earnings),
     total: round(n0(eq.capital) + n0(eq.retained_earnings)), aproximado: /^aproximad/i.test(String(eq.notes || '').trim()) } : null;
 
-  return { monthRates, lotCosts, roastCosts, costsMonth, depreciationByAsset, fixedAssetsValue, today, assumptions, equity, loans: data.loans || [] };
+  return { monthRates, lotCosts, roastCosts, costsMonth, depreciationByAsset, fixedAssetsValue, today, assumptions, equity, loans: data.loans || [], history: data.history || [] };
 }
 
 // Utilidad bruta, EBITDA and their margins over a month's sales (f = the month's flows with 'ventas').
@@ -366,7 +366,7 @@ const SOURCES = {
   items: (f) => `order_items?farm_id=eq.${f}&select=id,unit,pack_size,quantity,line_total_cents,orders!inner(created_at,status),products(unit,pack_size,price_cents)`,
   products: (f) => `products?farm_id=eq.${f}&select=id,name,unit,pack_size,price_cents,status,green_lot_id`,
   expenses: (f) => `expenses?business_id=eq.${f}&select=id,amount,expense_date,status,cost_centre,category,supplier_party_id,is_investment`,
-  history: (f) => `purchase_history?business_id=eq.${f}&select=id,purchase_date,coffee_state,kg,total`,
+  history: (f) => `purchase_history?business_id=eq.${f}&select=id,purchase_date,coffee_state,kg,total,supplier_name`,
   buckets: (f) => `cost_category_buckets?business_id=eq.${f}&select=id,category,bucket,set_at`,
   roles: (f) => `staff_cost_roles?business_id=eq.${f}&select=id,party_id,bucket,set_at`,
   openingCosts: (f) => `green_lot_opening_costs?business_id=eq.${f}&select=id,green_lot_id,cost_per_kg,set_at`,
