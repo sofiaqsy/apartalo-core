@@ -18,6 +18,9 @@
 //      lots never go down when coffee is sold, so the number is not real.
 //   5. The opening balance at 1 Jan is the owners' opening equity (Configurar): bank and assets, no debts. Customers'
 //      debts, advances and coffee stock at that date were not recorded, so they start from 0 (marked).
+//   6. (15 Dec 2026, "read just about the real accounts", "the ingresos") 'ventas' is the money that entered the bank,
+//      without owners' contributions and loans (ingresos-banco.js). A pedido not paid yet is not income, so what
+//      customers owe is not an asset here: it is sent apart (por_cobrar_fuera), only as information.
 // Anything that does not add up is shown as "Diferencia por aclarar", never hidden or forced to zero, and (GM, 12 Dec
 // 2026, "Yes, move it") never inside equity or the cash flow: equity and the cash flow carry only what the records
 // explain, and each difference is a reconciliation below its statement.
@@ -127,7 +130,7 @@ function statements(year, posicion, data, calc) {
   const adelantos = hayPosicion ? n0(posicion.adelantos_abiertos) : null;
   const porPagar = hayPosicion ? n0(posicion.por_pagar) : null;
   const banco = num(year.efectivo);
-  const activosCorrientes = n0(banco) + n0(porCobrar) + n0(adelantos) + verde + n0(pergamino);
+  const activosCorrientes = n0(banco) + n0(adelantos) + verde + n0(pergamino);
   const obras = sum(expenses.filter(isFamilyProject), (e) => e.amount); // decision 2b
   const activos = activosCorrientes + n0(activosFijos) + obras;
   const impuestoPorPagar = tax === null ? 0 : tax; // estimated for the year, not paid yet
@@ -140,7 +143,7 @@ function statements(year, posicion, data, calc) {
   const patrimonioExplicado = n0(eq && eq.total) + aportes + utilidadAnio - retiros;
   const balance = {
     fecha: corte,
-    activos: { banco: round(banco), por_cobrar: porCobrar === null ? null : round(porCobrar), adelantos: adelantos === null ? null : round(adelantos),
+    activos: { banco: round(banco), adelantos: adelantos === null ? null : round(adelantos),
       cafe_verde: round(verde), cafe_verde_kg: round(verdeKg, 2), cafe_verde_sin_costo_kg: round(verdeSinCostoKg, 2),
       cafe_pergamino: pergamino === null ? null : round(pergamino), cafe_pergamino_kg: round(pergaminoKg, 2), precio_pergamino_kg: precioPergamino,
       cafe_tostado: null,
@@ -154,12 +157,13 @@ function statements(year, posicion, data, calc) {
     diferencia_por_aclarar: round(activos - pasivos - patrimonioExplicado),
     capital_de_trabajo: hayPosicion ? round(activosCorrientes - pasivos) : null,
     sin_posicion: !hayPosicion,
+    por_cobrar_fuera: porCobrar === null ? null : round(porCobrar), // decision 6: information, not in any total
   };
 
   // ── Flujo de efectivo ── indirect method, as the Amazon case: from the profit to the change in the bank.
-  // Opening balances of por cobrar, adelantos, café and por pagar are 0 (decision 5).
+  // Opening balances of adelantos, café and por pagar are 0 (decision 5).
   const operativo = utilidadAnio + depreciacion + impuestoPorPagar
-    - n0(porCobrar) - n0(adelantos) - cafeFinal + n0(porPagar);
+    - n0(adelantos) - cafeFinal + n0(porPagar);
   const inversionEmpresa = -sum(expenses.filter(isCompanyInvestment), (e) => e.amount);
   const inversion = inversionEmpresa - obras;
   const financiamiento = aportes - retiros + sum(loans.filter((l) => l.start_date >= ini), (l) => l.amount)
@@ -169,7 +173,7 @@ function statements(year, posicion, data, calc) {
   const flujo = {
     desde: ini, hasta: corte,
     utilidad: round(utilidadAnio), depreciacion: round(depreciacion), impuesto_no_pagado: round(impuestoPorPagar),
-    aumento_por_cobrar: round(-n0(porCobrar)), aumento_adelantos: round(-n0(adelantos)), aumento_cafe: round(-cafeFinal),
+    aumento_adelantos: round(-n0(adelantos)), aumento_cafe: round(-cafeFinal),
     aumento_por_pagar: round(n0(porPagar)),
     operativo: round(operativo),
     inversiones_empresa: round(inversionEmpresa), obras_por_clasificar: round(-obras), inversion: round(inversion),

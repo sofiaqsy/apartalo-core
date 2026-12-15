@@ -16,6 +16,7 @@ const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
+const ingresosBanco = require('../core/services/ingresos-banco');
 const { ingresosPorIdentificar } = require('../core/services/ingresos-por-identificar');
 const { crearConciliacionManual, ErrorConciliar, admiteManual, CIERRES } = require('../core/services/conciliacion-manual');
 
@@ -728,7 +729,8 @@ function createAdministracionRouter({
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       // The database answered, so the person is an owner: the costs are calculated here (costo-lote.js).
       const calc = await calculadoraCostos(req);
-      return res.json(calc ? costoLote.healthMonth(r.data, calc) : r.data);
+      const mesBanco = ingresosBanco.monthFromBank(r.data, calc ? calc.loans : []);
+      return res.json(calc ? costoLote.healthMonth(mesBanco, calc) : mesBanco);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
@@ -744,7 +746,8 @@ function createAdministracionRouter({
       if (!r.ok) return sendDbError(res, r);
       if (r.data === null) return res.status(403).json({ error: 'Solo los dueños ven la salud de la empresa.' });
       const calc = await calculadoraCostos(req);
-      return res.json(calc ? costoLote.healthYear(r.data, calc) : r.data);
+      const anioBanco = ingresosBanco.yearFromBank(r.data, calc ? calc.loans : []);
+      return res.json(calc ? costoLote.healthYear(anioBanco, calc) : anioBanco);
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
@@ -763,7 +766,7 @@ function createAdministracionRouter({
       const datos = await datosCostos(req);
       if (!datos) return res.status(503).json({ error: 'Los estados financieros no están configurados en el servidor.' });
       const calc = costoLote.costCalculator(datos, { today: costoLote.todayLima() });
-      const year = costoLote.healthYear(r.data, calc);
+      const year = costoLote.healthYear(ingresosBanco.yearFromBank(r.data, calc.loans), calc);
       // Por cobrar, por pagar and adelantos exist only for today (Salud → Mes of this month).
       let posicion = null;
       if (String(year.anio) === calc.today.slice(0, 4)) {

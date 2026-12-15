@@ -84,7 +84,9 @@ describe('the three statements', () => {
     const b = s.balance;
     expect(b.activos.cafe_verde_sin_costo_kg).toBe(5);
     expect(b.activos.obras_por_clasificar).toBe(700);
-    expect(b.activos.total).toBe(1500 + 300 + 50 + 400 + 150 + 1000 + 700);
+    expect(b.activos.total).toBe(1500 + 50 + 400 + 150 + 1000 + 700);
+    expect(b.activos.por_cobrar).toBeUndefined(); // income is the bank's money: unpaid pedidos are not in the totals
+    expect(b.por_cobrar_fuera).toBe(300);
     expect(b.pasivos.total).toBe(80 + 101.5);
     expect(b.patrimonio.proyectos_familia).toBeUndefined();
     const explained = 2000 + 200 + 913.5 - 30;
@@ -97,7 +99,7 @@ describe('the three statements', () => {
 
   test('cash flow: from the profit to the bank, and the gap with the real bank', () => {
     const f = s.flujo;
-    expect(f.operativo).toBe(round2(913.5 + 15 + 101.5 - 300 - 50 - 550 + 80));
+    expect(f.operativo).toBe(round2(913.5 + 15 + 101.5 - 50 - 550 + 80));
     expect(f.inversiones_empresa).toBe(-90);
     expect(f.obras_por_clasificar).toBe(-700);
     expect(f.inversion).toBe(-790);
@@ -112,7 +114,7 @@ describe('the three statements', () => {
   test('without today\'s position the balance says so', () => {
     const t = ef.statements(year, null, data, calc);
     expect(t.balance.sin_posicion).toBe(true);
-    expect(t.balance.activos.por_cobrar).toBeNull();
+    expect(t.balance.por_cobrar_fuera).toBeNull();
   });
 });
 

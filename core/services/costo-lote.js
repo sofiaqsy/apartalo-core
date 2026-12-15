@@ -221,7 +221,7 @@ function costCalculator(data, { today }) {
   const equity = eq ? { fecha: eq.opening_date, capital: n0(eq.capital), resultados: n0(eq.retained_earnings),
     total: round(n0(eq.capital) + n0(eq.retained_earnings)), aproximado: /^aproximad/i.test(String(eq.notes || '').trim()) } : null;
 
-  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today, assumptions, equity };
+  return { monthRates, lotCosts, roastCosts, costsMonth, fixedAssetsValue, today, assumptions, equity, loans: data.loans || [] };
 }
 
 // Utilidad bruta, EBITDA and their margins over a month's sales (f = the month's flows with 'ventas').
