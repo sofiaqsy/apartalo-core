@@ -464,15 +464,15 @@
     resultados.forEach(function (x) { if (!x.falta) x.detalle = det[DETALLE[x.nombre]]; });
     c.append(grupo('Resultado del año', resultados));
     // Month by month: the trend of the year.
-    // Entró and Salió (the bank) come first, so they are always in view (General Manager, 15 Dec 2026).
-    c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'Entró y Salió son los totales del banco. El costo de ventas no es dinero que salió ese mes: es una estimación (kg vendidos × costo por kg), y los meses no suman el costo del año.'));
+    // Entró and Salió (the bank) come first, so they are always in view, and there is no Ingresos column (General Manager, 15 Dec 2026).
+    c.append(el('h2', '', 'Mes a mes'), el('p', 'note', 'Entró y Salió son los totales del banco. Entró incluye los aportes de los dueños; el margen bruto se calcula sin ellos. El costo de ventas no es dinero que salió ese mes: es una estimación (kg vendidos × costo por kg), y los meses no suman el costo del año.'));
     var box = el('div', 'scroll'), tb = el('table', 'meses'), head = el('tr');
-    ['Mes', 'Entró', 'Salió', 'Ingresos', 'Compras', 'Gastos', 'Costo de ventas', 'Margen bruto', ''].forEach(function (h) { head.append(el('th', '', h)); });
+    ['Mes', 'Entró', 'Salió', 'Compras', 'Gastos', 'Costo de ventas', 'Margen bruto', ''].forEach(function (h) { head.append(el('th', '', h)); });
     tb.append(head);
     meses.forEach(function (m, i) {
       var tr = el('tr'), mm = Number(String(m.mes).slice(5, 7)), km1 = km[i] || {};
       tr.append(el('td', '', MESES[mm - 1]));
-      [soles(m.entro), soles(m.salio), soles(m.ventas), soles(m.compras), soles(m.gastos_operativos), soles(km1.costo_ventas) + (km1.costo_estimado ? ' (est.)' : ''), pct(km1.margen_bruto)]
+      [soles(m.entro), soles(m.salio), soles(m.compras), soles(m.gastos_operativos), soles(km1.costo_ventas) + (km1.costo_estimado ? ' (est.)' : ''), pct(km1.margen_bruto)]
         .forEach(function (v) { tr.append(el('td', '', v)); });
       var ver = el('button', 'small', 'Ver movimientos'); ver.type = 'button'; ver.style.marginTop = '0';
       ver.setAttribute('aria-label', 'Ver movimientos de ' + MESES[mm - 1]);
