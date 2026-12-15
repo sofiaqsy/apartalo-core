@@ -36,5 +36,5 @@ test('the detail adds up to the new total, one line per supplier', async () => {
   const year = yearWithHistory({ anio: 2026, total: { compras: 30 }, meses: [{ mes: '2026-02-01', compras: 0 }] }, hoja);
   const filas = { purchases: [{ id: 1, total: 30, farmer_id: 'p' }], parties: [{ id: 'p', name: 'Ana Luz Rojas' }] };
   const d = await leerDetalleAnio({ db: async p => ({ ok: true, data: filas[p.split('?')[0]] || [] }), farmId: 'f', year, historia: hoja });
-  expect(d.compras).toEqual([{ nombre: 'Beto', monto: 200.2 }, { nombre: 'Ana Luz Rojas', monto: 130.1 }]);
+  expect(d.compras.map(x => [x.nombre, x.monto])).toEqual([['Beto', 200.2], ['Ana Luz Rojas', 130.1]]);
 });

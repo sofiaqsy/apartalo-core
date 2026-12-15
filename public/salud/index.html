@@ -55,6 +55,7 @@
   .det .grupo .ver { display: inline-block; margin-left: 8px; font-size: 11px; color: var(--muted); transition: transform .15s; }
   .det .grupo[aria-expanded="true"] .ver { transform: rotate(180deg); }
   .det .pagos { display: none; padding: 0 0 10px 16px; cursor: default; }
+  .det .pagos.en-parte { padding-left: 32px; }
   .det .pagos.open { display: block; }
   .det .pago { padding: 6px 0; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
   .det .pago .q { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
@@ -208,7 +209,8 @@
     // What is inside the result: the server's lines (core/services/detalle-anio.js), each with its parts.
     if (o.detalle && o.detalle.length) {
       var det = el('div', 'det');
-      o.detalle.forEach(function (x) { if (x.pagos && x.pagos.length) det.append.apply(det, grupoPagos(x)); else det.append(lineaDetalle(x)); (x.partes || []).forEach(function (y) { det.append(lineaDetalle(y, 'p')); }); });
+      var poner = function (x, cls) { if (x.registros && x.registros.length) det.append.apply(det, grupoRegistros(x, cls)); else det.append(lineaDetalle(x, cls)); };
+      o.detalle.forEach(function (x) { poner(x, ''); (x.partes || []).forEach(function (y) { poner(y, 'p'); }); });
       r.append(det);
     }
     if (o.formula || (o.detalle && o.detalle.length)) {
@@ -220,19 +222,19 @@
     }
     return r;
   }
-  // A line that opens its payments, 20 at a time. Taps here never close the result it is in.
-  function grupoPagos(x) {
-    var l = lineaDetalle(x, 'grupo'), caja = el('div', 'pagos'), van = 0, mas = el('button', '', 'Ver más pagos');
+  // A line that opens its records, 20 at a time. Taps here never close the result it is in.
+  function grupoRegistros(x, cls) {
+    var l = lineaDetalle(x, (cls ? cls + ' ' : '') + 'grupo'), caja = el('div', 'pagos' + (cls ? ' en-parte' : '')), van = 0, mas = el('button', '', 'Ver más');
     mas.type = 'button';
     var ver = el('span', 'ver', '\u25BC'); ver.setAttribute('aria-hidden', 'true'); l.firstChild.append(ver);
     l.tabIndex = 0; l.setAttribute('role', 'button'); l.setAttribute('aria-expanded', 'false');
     var poner = function () {
-      x.pagos.slice(van, van + 20).forEach(function (p) {
+      x.registros.slice(van, van + 20).forEach(function (p) {
         var f = el('div', 'pago');
         f.append(el('span', 'd', fecha(p.fecha)), el('span', 'q', p.descripcion), el('span', '', soles(p.monto)));
         caja.insertBefore(f, mas);
       });
-      van += 20; mas.hidden = van >= x.pagos.length;
+      van += 20; mas.hidden = van >= x.registros.length;
     };
     var abrir = function () { if (!van) poner(); l.setAttribute('aria-expanded', String(caja.classList.toggle('open'))); };
     caja.append(mas);

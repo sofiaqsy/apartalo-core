@@ -7,11 +7,12 @@
  *  - Gastos operativos: by cost centre (the coffee business, the finca, the buildings), then by category.
  *  - Inversiones pagadas: buildings apart from the finca's road and works, and from its machines. They are payments of
  *    the year, as the result is (finance_health_flows).
- *    Each of its groups carries `pagos`, its payments one by one, the newest first (General Manager, 15 Dec 2026).
  *  - 'La finca en el año' is a new line: its running gastos plus its own investments, without the buildings (the house,
  *    the local and the cafetería are not a cost of growing coffee). It repeats money that other lines already count, so
  *    it is never added to them.
  *  - The cost of sales and the profit are the ones of Estados (yearWithStatements, estados-financieros.js).
+ *  - Where a line is made of records (gastos, inversiones, compras, aportes), it carries `registros`, one by one, the
+ *    newest first (General Manager, 15 Dec 2026: "add the detail in all sections too"). A line that is a calculation has none.
  * A line is { nombre, monto } in soles, { nombre, kg } or { nombre, pct }; `partes` are the lines inside it.
  */
 const { delAnio, unirNombres } = require('./compras-cafe');
@@ -43,30 +44,33 @@ function grupoInversion(e) {
   return 'Equipos del negocio de café';
 }
 
-// What a payment was for. A gasto that came from the old sheet starts with the sheet's own label ('Finca · …'), which
+// What a record was for. A gasto that came from the old sheet starts with the sheet's own label ('Finca · …'), which
 // is not the group it is in today, so the label is left out.
-function descripcionPago(e) {
-  const t = String(e.description || '').trim(), i = t.indexOf(' · ');
-  return (e.source === 'import' && i > 0 ? t.slice(i + 3).trim() : t) || e.category || 'Sin descripción';
+function descripcion(f) {
+  const t = String(f.description || '').trim(), i = t.indexOf(' · ');
+  return (f.source === 'import' && i > 0 ? t.slice(i + 3).trim() : t) || f.category || 'Sin descripción';
 }
 
-// The groups of inversiones, each with its payments, the newest first. They add up to the group.
-function inversionesConPagos(filas) {
-  return agrupar(filas, grupoInversion).map(g => ({ ...g, pagos: filas.filter(f => grupoInversion(f) === g.nombre)
-    .map(f => ({ fecha: f.fecha || null, descripcion: descripcionPago(f), monto: cents(f.amount) }))
+const ESTADOS = { cherry: 'Cerezo', parchment: 'Pergamino', green: 'Café verde', roasted: 'Café tostado' };
+const textoCompra = c => [ESTADOS[c.coffee_state] || 'Café', n0(c.kg) ? `${n0(c.kg).toLocaleString('en-US', { maximumFractionDigits: 1 })} kg` : 'sin kilos'].join(' · ');
+
+// Rows by a name, each with its records, the newest first. The records add up to their line.
+function conRegistros(filas, nombreDe) {
+  return agrupar(filas, nombreDe).map(g => ({ ...g, registros: filas.filter(f => nombreDe(f) === g.nombre)
+    .map(f => ({ fecha: f.fecha || null, descripcion: descripcion(f), monto: cents(f.amount) }))
     .sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))) }));
 }
 
-// filas with their parts inside: by group, then by category.
+// filas with their parts inside: by group, then by category. The records go in the last level.
 function enGrupos(filas, grupoDe, parteDe) {
   return agrupar(filas, grupoDe).map(g => {
-    const partes = agrupar(filas.filter(f => grupoDe(f) === g.nombre), parteDe);
-    return partes.length > 1 ? { ...g, partes } : g;
+    const partes = conRegistros(filas.filter(f => grupoDe(f) === g.nombre), parteDe);
+    return partes.length > 1 ? { ...g, partes } : { ...g, registros: partes[0].registros };
   });
 }
 
 // `year`: the answer of healthYear (or of yearFromBank when the costs can't be read). `datos`: gastos and inversiones
-// ({ amount, category, cost_centre }; inversiones also fecha, description and source), compras ({ amount, nombre }), aportes ({ amount, contributor }).
+// ({ amount, category, cost_centre }), compras ({ amount, nombre }), aportes ({ amount, contributor }), all with fecha, description and source.
 // `depreciacion`: [{ nombre, monto }] of the year, or null.
 function detalleAnio(year, datos, depreciacion = null) {
   const t = year.total || {}, k = year.costos || {}, meses = year.meses || [];
@@ -76,14 +80,14 @@ function detalleAnio(year, datos, depreciacion = null) {
 
   poner('ingresos', t.ventas, [{ nombre: 'Entró al banco', monto: entro }, { nombre: 'Aportes de los dueños', monto: menos(t.aportes) },
     ...(prestamos ? [{ nombre: 'Préstamos recibidos', monto: menos(prestamos) }] : [])]);
-  poner('compras', t.compras, agrupar(datos.compras, c => c.nombre));
+  poner('compras', t.compras, conRegistros(datos.compras, c => c.nombre));
   poner('gastos_operativos', t.gastos_operativos, enGrupos(datos.gastos, centro, e => e.category));
-  poner('inversiones', t.inversiones, inversionesConPagos(datos.inversiones));
-  poner('aportes', t.aportes, agrupar(datos.aportes, a => a.contributor));
+  poner('inversiones', t.inversiones, conRegistros(datos.inversiones, grupoInversion));
+  poner('aportes', t.aportes, conRegistros(datos.aportes, a => a.contributor));
 
   const finca = [...agrupar(datos.gastos.filter(e => e.cost_centre === 'farm'), () => 'Gastos de funcionamiento')
-    .map(g => ({ ...g, partes: agrupar(datos.gastos.filter(e => e.cost_centre === 'farm'), e => e.category) })),
-  ...agrupar(datos.inversiones.filter(e => e.cost_centre === 'farm'), grupoInversion)];
+    .map(g => ({ ...g, partes: conRegistros(datos.gastos.filter(e => e.cost_centre === 'farm'), e => e.category) })),
+  ...conRegistros(datos.inversiones.filter(e => e.cost_centre === 'farm'), grupoInversion)];
   if (finca.length) Object.assign(d, { finca, finca_total: suma(finca) });
 
   poner('flujo_operativo', t.flujo_operativo, [{ nombre: 'Entró al banco', monto: entro }, { nombre: 'Salió del banco', monto: menos(salio) },
@@ -141,11 +145,11 @@ async function leerDetalleAnio({ db, farmId, year, depreciacion, historia = [] }
   };
   const entre = c => `(${c}.gte.${desde},${c}.lte.${hasta})`;
   const [gastos, inversion, pagos, compras, aportes] = await Promise.all([
-    leer('expenses', { select: 'id,amount,category,cost_centre', status: 'eq.recorded', is_investment: 'is.false', and: entre('expense_date') }),
+    leer('expenses', { select: 'id,amount,category,cost_centre,expense_date,description,source', status: 'eq.recorded', is_investment: 'is.false', and: entre('expense_date') }),
     leer('expenses', { select: 'id,category,cost_centre,description,source', is_investment: 'is.true' }),
     leer('payments', { select: 'id,amount,expense_id,payment_date', status: 'eq.recorded', direction: 'eq.out', expense_id: 'not.is.null', and: entre('payment_date') }),
-    leer('purchases', { select: 'id,total,farmer_id,buyer_id', status: 'neq.cancelled', and: entre('purchase_date') }),
-    leer('capital_contributions', { select: 'id,amount,contributor', status: 'neq.cancelled', and: entre('contribution_date') }),
+    leer('purchases', { select: 'id,total,farmer_id,buyer_id,purchase_date,kg,coffee_state', status: 'neq.cancelled', and: entre('purchase_date') }),
+    leer('capital_contributions', { select: 'id,amount,contributor,contribution_date,description', status: 'neq.cancelled', and: entre('contribution_date') }),
   ]);
   const ids = [...new Set(compras.map(c => c.farmer_id || c.buyer_id).filter(Boolean))], personas = new Map();
   for (let i = 0; i < ids.length; i += 80) {
@@ -153,11 +157,11 @@ async function leerDetalleAnio({ db, farmId, year, depreciacion, historia = [] }
   }
   const deInversion = new Map(inversion.map(e => [e.id, e]));
   return detalleAnio(year, {
-    gastos,
+    gastos: gastos.map(e => ({ ...e, fecha: e.expense_date })),
     inversiones: pagos.filter(p => deInversion.has(p.expense_id)).map(p => ({ ...deInversion.get(p.expense_id), amount: p.amount, fecha: p.payment_date })),
-    compras: unirNombres([...compras.filter(c => c.total !== null).map(c => ({ amount: c.total, nombre: personas.get(c.farmer_id || c.buyer_id) || 'Sin proveedor' })),
-      ...delAnio(historia, year.anio).map(h => ({ amount: h.total, nombre: h.supplier_name || 'Sin proveedor' }))]),
-    aportes,
+    compras: unirNombres([...compras.filter(c => c.total !== null).map(c => ({ amount: c.total, nombre: personas.get(c.farmer_id || c.buyer_id) || 'Sin proveedor', fecha: c.purchase_date, description: textoCompra(c) })),
+      ...delAnio(historia, year.anio).map(h => ({ amount: h.total, nombre: h.supplier_name || 'Sin proveedor', fecha: h.purchase_date, description: textoCompra(h) }))]),
+    aportes: aportes.map(a => ({ ...a, fecha: a.contribution_date, description: a.description || 'Aporte' })),
   }, depreciacion);
 }
 
