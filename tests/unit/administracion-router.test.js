@@ -778,6 +778,32 @@ describe('compras list and detail', () => {
     expect(fetchImpl.mock.calls.length).toBe(n);
     await new Promise(res => server.close(res));
   });
+  test('Conciliar manualmente: the detail offers it, the list and the match answer, and bad input never reaches the database', async () => {
+    const { server, fetchImpl } = await servidor(['finance'], (url, opts) => {
+      if (url.includes('bank_movement_detail_v9')) return reply(200, { id: 7, monto: -500, fecha: '2026-12-12', estado: 'Falta en la app', sugerencias: [] });
+      if (url.includes('/purchase_balances')) return reply(200, [{ id: 'PU-0001', farmer_id: 'P-1', purchase_date: '2026-12-10', total: 513, still_owed: 513 }]);
+      if (url.includes('/parties')) return reply(200, [{ id: 'P-1', name: 'Agricultor Uno' }]);
+      if (url.includes('/bank_movements')) return opts.method === 'PATCH' ? reply(200, null) : reply(200, [{ id: 7, movement_date: '2026-12-12' }]);
+      if (url.includes('bank_match_confirm_v5')) return reply(200, { pago: 'PY-1' });
+      if (url.includes('form_user')) return reply(200, 'owner@x');
+      return reply(200, []);
+    });
+    const base = '/api/administracion/BIZ-002/finanzas/movimientos';
+    expect((await call(server, `${base}/7`, { token: 't', method: 'GET' })).body.movimiento.manual).toBe(true);
+    const l = await call(server, `${base}/7/candidatos?q=agricultor`, { token: 't', method: 'GET' });
+    expect(l.body).toMatchObject({ hayMas: false, candidatos: [{ tipo: 'compra', ref: 'PU-0001', debe: 513, banco: 500, diferencia: 13, cierres: ['pagado', 'pendiente'] }] });
+    const ok = await call(server, `${base}/7/conciliar-manual`, { token: 't', body: { tipo: 'compra', ref: 'PU-0001', cierre: 'pagado', debe: 513, clientRef: 'conciliar-abc' } });
+    expect(ok.body).toMatchObject({ ok: true, resultado: { pago: 'PY-1', diferencia: 13, pendiente: 0 } });
+    const otro = await call(server, `${base}/7/conciliar-manual`, { token: 't', body: { tipo: 'compra', ref: 'PU-0001', cierre: 'pagado', debe: 600 } });
+    expect([otro.status, otro.body.error]).toEqual([400, 'Lo que se debe cambió: ahora es S/ 513.00. Vuelve a elegirlo.']);
+    const n = fetchImpl.mock.calls.length;
+    for (const body of [{ tipo: 'pago', ref: 'PY-1', cierre: 'pagado', debe: 1 }, { tipo: 'compra', ref: 'x&y', cierre: 'pagado', debe: 1 }, { tipo: 'compra', ref: 'PU-0001', debe: 1 }, { tipo: 'compra', ref: 'PU-0001', cierre: 'pagado' }]) {
+      expect((await call(server, `${base}/7/conciliar-manual`, { token: 't', body })).status).toBe(400);
+    }
+    expect((await call(server, `${base}/abc/candidatos`, { token: 't', method: 'GET' })).status).toBe(400);
+    expect(fetchImpl.mock.calls.length).toBe(n);
+    await new Promise(res => server.close(res));
+  });
   test('a payment opens its detail, and the operation number goes to the database; bad input is refused first', async () => {
     const { server, fetchImpl } = await servidor(['finance'], () => reply(200, { id: 'PY-0008', estado: 'No está en el banco' }));
     const d = await call(server, '/api/administracion/BIZ-002/finanzas/pagos/PY-0008', { token: 't', method: 'GET' });

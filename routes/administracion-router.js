@@ -16,6 +16,7 @@ const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
+const { crearConciliacionManual, ErrorConciliar, admiteManual, CIERRES } = require('../core/services/conciliacion-manual');
 
 /** Form name in the URL -> database function and the body fields it accepts (body -> parameter). */
 // Money forms never ask for the operation number: the bank file fills it in when it matches the payment
@@ -318,7 +319,7 @@ function createAdministracionRouter({
     return next();
   });
 
-  async function db(req, path, { method = 'GET', body } = {}) {
+  async function db(req, path, { method = 'GET', body, prefer } = {}) {
     const res = await fetchImpl(`${supabaseUrl()}/rest/v1/${path}`, {
       method,
       headers: {
@@ -326,6 +327,7 @@ function createAdministracionRouter({
         Authorization: `Bearer ${req.admin.token}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        ...(prefer ? { Prefer: prefer } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -934,6 +936,7 @@ function createAdministracionRouter({
       }
       return res.json({ movimiento: {
         ...m,
+        ...(admiteManual(m) ? { manual: true } : {}), // the app offers Conciliar manualmente
         sugerencias: sugerencias.map(x => (x.tipo === 'pedido' && porId[x.ref] ? { ...x, pedido_app: porId[x.ref] } : x)),
         ...(m.pedido && porId[m.pedido.id] ? { pedido: { ...m.pedido, pedido_app: porId[m.pedido.id] } } : {}),
       } });
@@ -1033,6 +1036,39 @@ function createAdministracionRouter({
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
+  });
+
+  // Conciliar manualmente (General Manager, 15 Dec 2026): a bank line with a compra or gasto of a different amount. The
+  // list to choose from, and the match: closed whatever the difference, or with the rest still to be paid. The rules are
+  // in core/services/conciliacion-manual.js. One at a time per bank line, so a double tap never pays twice.
+  const conciliando = new Set();
+  const manual = req => crearConciliacionManual({ db: (path, opts) => db(req, path, opts), farmId: req.admin.farmId });
+  const errorManual = (res, err) => (err instanceof ErrorConciliar
+    ? res.status(err.status).json({ error: err.message })
+    : res.status(502).json({ error: 'No se pudo conectar con la base de datos' }));
+  router.get('/:businessId/finanzas/movimientos/:id/candidatos', async (req, res) => {
+    if (!/^\d{1,15}$/.test(String(req.params.id))) return res.status(400).json({ error: 'Movimiento no válido.' });
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    try {
+      return res.json(await manual(req).candidatos(Number(req.params.id), { q, offset }));
+    } catch (err) { return errorManual(res, err); }
+  });
+  router.post('/:businessId/finanzas/movimientos/:id/conciliar-manual', async (req, res) => {
+    const b = req.body || {};
+    if (!/^\d{1,15}$/.test(String(req.params.id))) return res.status(400).json({ error: 'Movimiento no válido.' });
+    if (!['compra', 'gasto'].includes(b.tipo) || typeof b.ref !== 'string' || !/^[A-Z]{2,4}-[A-Z0-9]{1,12}$/.test(b.ref)) {
+      return res.status(400).json({ error: 'Elige la compra o el gasto.' });
+    }
+    if (!CIERRES.has(b.cierre) || typeof b.debe !== 'number' || !(b.debe > 0)) return res.status(400).json({ error: 'Elige qué pasa con la diferencia.' });
+    const clave = `${req.admin.farmId}:${req.params.id}`;
+    if (conciliando.has(clave)) return res.status(409).json({ error: 'Este movimiento ya se está conciliando.' });
+    conciliando.add(clave);
+    try {
+      const resultado = await manual(req).conciliar(Number(req.params.id), {
+        tipo: b.tipo, ref: b.ref, cierre: b.cierre, debeVisto: b.debe, clientRef: ref(b.clientRef) });
+      return res.json({ ok: true, resultado });
+    } catch (err) { return errorManual(res, err); } finally { conciliando.delete(clave); }
   });
 
   // Compras → Adelantos (3 Nov 2026): the requests waiting for Finanzas (first page only) and the advances, newest
