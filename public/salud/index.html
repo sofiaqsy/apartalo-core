@@ -478,6 +478,7 @@
           var fila = el('tr'), td = el('td', 'i1');
           td.append(el('div', '', fecha(f.fecha) + ' · ' + (f.detalle || f.banco)));
           if (f.estado) td.append(el('div', 'est ' + (f.estado === 'Cerrado' ? 'g' : 'o'), f.adelanto + ' · ' + f.estado + (f.queda > 0 ? ' · quedan ' + soles(f.queda) : '')));
+          if (f.revisar) td.append(el('div', 'est o', 'Por monto y fecha: revisar'));
           if (f.detalle) td.append(el('div', 'e', f.banco));
           fila.append(td, el('td', 'v', soles(Math.abs(f.monto)))); t.append(fila);
         });
