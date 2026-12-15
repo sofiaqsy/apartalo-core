@@ -258,14 +258,14 @@
     return [
       { nombre: 'Costo de ventas', valor: soles(k.costo_ventas), vs: anteriorTxt ? anteriorTxt(k.costo_ventas, 'costo_ventas') : '',
         explica: num(k.kg_vendidos, 1) + ' kg vendidos' + (k.costo_kg_tostado != null ? ' a ' + soles(k.costo_kg_tostado) + ' por kg tostado' : '') + ', más el empaque.' + est,
-        formula: 'Kg vendidos × costo por kg del café tostado en ese mes y el anterior (verde del lote + gas, luz y sueldo del tostador) + gastos de empaque del mes.' },
+        formula: 'Kg vendidos × costo por kg del café tostado en ese mes y el anterior (verde del lote + gas, servicios y sueldo del tostador) + gastos de empaque del mes.' },
       { nombre: 'Utilidad bruta', valor: soles(k.utilidad_bruta), luz: k.utilidad_bruta >= 0 ? 'g' : 'r',
         explica: 'Lo que queda de los ingresos del banco después de pagar el café de los pedidos.', formula: 'Ingresos − Costo de ventas.' },
       { nombre: 'Margen bruto', valor: pct(k.margen_bruto), luz: luzMargen(k.margen_bruto),
         explica: 'De cada S/ 100 que entraron, cuánto queda después del café.', formula: 'Utilidad bruta ÷ Ingresos × 100.' },
       { nombre: 'EBITDA', valor: soles(k.ebitda), luz: k.ebitda == null ? '' : (k.ebitda >= 0 ? 'g' : 'r'),
         explica: 'La ganancia de la operación antes de depreciación, intereses e impuestos. Los gastos ya contados en el costo del café no se cuentan dos veces.',
-        formula: 'Utilidad bruta − (Gastos operativos − gastos que van al costo: transporte y combustible de compras, gas, luz, sueldo del tostador y empaque).' },
+        formula: 'Utilidad bruta − (Gastos operativos − gastos que van al costo: transporte y combustible de compras, gas, servicios, sueldo del tostador y empaque).' },
       { nombre: 'Margen EBITDA', valor: pct(k.margen_ebitda), luz: k.margen_ebitda == null ? '' : (k.margen_ebitda >= 15 ? 'g' : (k.margen_ebitda >= 5 ? 'o' : 'r')),
         explica: 'De cada S/ 100 que entraron, cuánto deja la operación.', formula: 'EBITDA ÷ Ingresos × 100.' }];
   }
@@ -895,7 +895,7 @@
       { t: 'Ingresos (banco)', v: r.ventas, n: 1, k: 's' },
       { t: 'Costo de ventas', v: r.costo_ventas == null ? null : -r.costo_ventas, n: '2, 3' },
       { t: 'Utilidad bruta', v: r.utilidad_bruta, k: 's' },
-      { t: 'Gastos operativos', v: r.gastos_operativos == null ? null : -r.gastos_operativos, n: 5 },
+      { t: 'Otros gastos operativos', v: r.gastos_operativos == null ? null : -r.gastos_operativos, n: 5 },
       { t: 'EBITDA', v: r.ebitda, k: 's' },
       { t: 'Depreciación', v: r.depreciacion == null ? null : -r.depreciacion, n: 6 },
       { t: 'Utilidad operativa', v: r.utilidad_operativa, k: 's' },
@@ -974,7 +974,7 @@
       var li = el('li'); li.append(el('b', '', 'Costo de ventas. '), document.createTextNode('Cada sol pagado por café se cuenta una sola vez.' + (r.cafe_comprado_sin_precio ? ' ' + r.cafe_comprado_sin_precio + ' compra sin precio no suma.' : '')));
       var t = el('table', 'ef'); t.style.marginTop = '6px';
       [['Inventario inicial de café (' + (d.anio === 2026 ? 'casi nada' : 'no registrado') + ')', r.cafe_inicial], ['Más: compras de café (hoja de compras y app)', r.cafe_comprado],
-       ['Más: gastos de producción (transporte y combustible de compras, gas, luz, sueldo del tostador, empaque)', r.gastos_al_costo],
+       ['Más: gastos de producción (transporte y combustible de compras, gas, servicios, sueldo del tostador, empaque)', r.gastos_al_costo],
        ['Más: café de la familia, costos de la finca (nota 3)', r.costo_cafe_familia], ['Menos: inventario final de café (nota 4)', r.cafe_final]].forEach(function (x) {
         var tr = el('tr'); tr.append(el('td', '', x[0]), el('td', 'v', monto(x[1]))); t.append(tr);
       });
@@ -983,7 +983,16 @@
     })();
     nota('Finca y construcción', 'El café de la finca es de la familia: los gastos de la finca son su precio (GM, 12 dic 2026). La construcción del local, la carretera y la despulpadora se pagaron desde el banco de la empresa a proveedores, y es una sola empresa: no se toman como dinero entregado a la familia. Se muestran aparte, sin depreciar, hasta que la contadora decida si son un activo de la empresa (obra en curso), una cuenta por cobrar a la familia o un retiro de los dueños. Esa decisión no cambia la utilidad.');
     nota('Inventario de café', num(a.cafe_verde_kg, 1) + ' kg de café verde al costo de cada lote' + (a.cafe_verde_sin_costo_kg > 0 ? ' (' + num(a.cafe_verde_sin_costo_kg, 1) + ' kg sin costo no se valoran)' : '') + '. El pergamino no se cuenta aparte: cada compra pasa a café verde (80 %). El café tostado no se cuenta: sus lotes no bajan al vender. El inventario del 1 de enero no se registró y cuenta como 0.');
-    nota('Gastos operativos', 'Gastos del año sin inversiones, menos los gastos de producción del café y los costos de la finca. Incluye los sueldos de los dueños (la mensualidad es sueldo).');
+    (function () {
+      var li = el('li'); li.append(el('b', '', 'Otros gastos operativos. '), document.createTextNode('Los gastos del año, sin inversiones, que no están ya en el costo de ventas. Incluye los sueldos de los dueños (la mensualidad es sueldo).'));
+      var t = el('table', 'ef'); t.style.marginTop = '6px';
+      [['Gastos operativos del año (el total de la pestaña Año)', r.gastos_total], ['Menos: costos de la finca, en el costo de ventas (nota 2)', -r.costo_cafe_familia],
+       ['Menos: gastos de producción del café, en el costo de ventas (nota 2)', -r.gastos_al_costo]].forEach(function (x) {
+        var tr = el('tr'); tr.append(el('td', '', x[0]), el('td', 'v', monto(x[1]))); t.append(tr);
+      });
+      var tt = el('tr', 'T'); tt.append(el('td', '', 'Otros gastos operativos'), el('td', 'v', monto(r.gastos_operativos))); t.append(tt);
+      li.append(t); ol.append(li);
+    })();
     nota('Inmuebles, maquinaria y equipo', 'Tostadora, camioneta, secadora y piladora (Configurar). Depreciación: (costo − valor final) ÷ (años de uso × 12) por cada mes.');
     nota('Impuesto a la renta', d.supuestos ? (REGIMEN[d.supuestos.regimen] || d.supuestos.regimen) + ', ' + num(d.supuestos.tasa_renta, 2) + ' %' + (d.supuestos.regimen === 'rer' ? ' de los ingresos.' : ' de la utilidad antes de impuestos (nada si hay pérdida).') + aprox(d.supuestos) : 'Falta el régimen tributario en Configurar.');
     nota('Capital inicial', 'Patrimonio al 1 de enero guardado en Configurar (banco y activos, sin deudas).' + (q.inicial_aproximado ? ' Aproximado.' : ''));

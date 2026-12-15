@@ -95,7 +95,9 @@ function resultadosDelAnio(year, data, calc) {
     cafe_final: round(-verde),
     costo_ventas: round(costoVentas),
     utilidad_bruta: round(utilidadBruta), margen_bruto: pctOf(utilidadBruta),
-    gastos_operativos: round(gastosOperativos),
+    // 'Gastos operativos' in Año is gastos_total; here only the part that is not already in the cost of sales (GM, 15
+    // Dec 2026: "why gastos operativos is just 63?"), so the note shows the three parts and their total.
+    gastos_operativos: round(gastosOperativos), gastos_total: round(gastosTotal),
     ebitda: round(ebitda), margen_ebitda: pctOf(ebitda),
     depreciacion: round(depreciacion),
     utilidad_operativa: round(utilidadOperativa), margen_operativo: pctOf(utilidadOperativa),

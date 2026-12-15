@@ -101,7 +101,7 @@ function detalleAnio(year, datos, depreciacion = null) {
   if (k.costo_ventas === null || k.costo_ventas === undefined) return d;
   const c = k.costo_partes || {}, ingresosCon = { nombre: 'Ingresos del año', monto: cents(k.ventas) };
   poner('costo_ventas', k.costo_ventas, [{ nombre: 'Compras de café', monto: cents(c.compras) }, { nombre: 'Gastos de la finca (nuestro café)', monto: cents(c.finca) },
-    { nombre: 'Gastos que van al café (transporte, combustible, gas, luz, tostador y empaque)', monto: cents(c.gastos_al_costo) },
+    { nombre: 'Gastos que van al café (transporte, combustible, gas, servicios, tostador y empaque)', monto: cents(c.gastos_al_costo) },
     { nombre: 'Café verde que queda', monto: menos(c.queda_verde) }].filter(l => l.monto));
   d.utilidad_bruta = [ingresosCon, { nombre: 'Costo de ventas', monto: menos(k.costo_ventas) }];
   d.margen_bruto = [{ nombre: 'Utilidad bruta', monto: cents(k.utilidad_bruta) }, ingresosCon];

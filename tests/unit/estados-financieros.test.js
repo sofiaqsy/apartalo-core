@@ -58,6 +58,7 @@ describe('the three statements', () => {
     expect(r.costo_ventas).toBe(600 + 60 + 120 - 400);
     expect(r.utilidad_bruta).toBe(1500 - 380);
     expect(r.gastos_operativos).toBe(420 - 60 - 120);
+    expect(r.gastos_total - r.costo_cafe_familia - r.gastos_al_costo).toBe(r.gastos_operativos); // the note's three parts
     expect(r.ebitda).toBe(1120 - 240);
     expect(r.depreciacion).toBe(15);
     expect(r.impuesto_renta).toBe(86.5);
