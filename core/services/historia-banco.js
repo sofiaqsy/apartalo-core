@@ -7,7 +7,8 @@
  *  1. The same operation number and the same amount, at most 10 days apart (the sheet's date is the day it was written).
  *     The history came from the PDF statements, which print only the last 6 digits: '123456' is the sheet's '7123456'.
  *     A coffee purchase with its operation number written can be paid in parts, or two with one transfer: there the
- *     bank's amount can be smaller than the purchases' total, never bigger.
+ *     bank's amount can be smaller than the purchases' total, never bigger by more than S/ 1 (rounding), and at most 30
+ *     days apart, because a person wrote that number on that purchase.
  *  2. Without that: the same amount and at most 3 days apart, the nearest day first, only when exactly one line and one
  *     record fit. Never when both have an operation number and they are different. Marked 'monto': a person must check it.
  *  3. The same day, the same amount and as many lines as records (two and two): one each, in order.
@@ -36,8 +37,8 @@ function emparejar(lineas, registros) {
   };
   const igual = (l, r) => centavos(r.monto) === centavos(l.monto);
   const distinta = (l, r) => op(l.operacion) && ops(r.operacion).length > 0 && !ops(r.operacion).some(o => mismo(op(l.operacion), o));
-  pasada('operacion', (l, r) => !!op(l.operacion) && ops(r.operacion).some(o => mismo(op(l.operacion), o)) && dias(l.fecha, r.fecha) <= 10
-    && (igual(l, r) || (r.parcial && centavos(l.monto) < centavos(r.monto))));
+  pasada('operacion', (l, r) => !!op(l.operacion) && ops(r.operacion).some(o => mismo(op(l.operacion), o)) && dias(l.fecha, r.fecha) <= (r.parcial ? 30 : 10)
+    && (igual(l, r) || (r.parcial && centavos(l.monto) <= centavos(r.monto) + 100)));
   for (const margen of [0, 1, 2, 3]) pasada('monto', (l, r) => igual(l, r) && !r.parcial && !distinta(l, r) && dias(l.fecha, r.fecha) <= margen);
   const sueltos = () => registros.filter(r => !usados.has(r) && !r.parcial), porVer = () => lineas.filter(l => !hechos.has(l.id));
   const dia = v => String(v).slice(0, 10), anotar = (l, registro) => { hechos.set(l.id, { registro, como: 'monto' }); usados.add(registro); };
@@ -90,7 +91,7 @@ async function historiaDelBanco({ leer, cuenta, desde, hasta, esCargo }) {
     leer('payments', { select: 'id,payment_date,amount,bank_reference,kind,expense_id,party_id,counterparty_name,advance_id,advance_part_id',
       account_id: `eq.${cuenta}`, direction: 'eq.out', status: 'eq.recorded', bank_movement_id: 'is.null', and: entre('payment_date', 20) }),
     leer('advance_parts', { select: 'id,advance_id,part_date,amount,bank_reference', and: entre('part_date', 20) }),
-    leer('purchase_history', { select: 'id,purchase_date,total,supplier_name', total: 'not.is.null', and: entre('purchase_date', 20) }),
+    leer('purchase_history', { select: 'id,purchase_date,total,supplier_name', total: 'not.is.null', and: entre('purchase_date', 40) }),
     leer('advances', { select: 'id', status: 'eq.cancelled' }),
     // fincas 0116. While that table is not there (404) the compras are found by amount and date, as before.
     leer('purchase_history_operations', { select: 'id,purchase_history_id,operation_number' }).catch(e => { if (e.respuesta && e.respuesta.status === 404) return []; throw e; }),
@@ -106,7 +107,7 @@ async function historiaDelBanco({ leer, cuenta, desde, hasta, esCargo }) {
   // A purchase says when the transfer paid only a part of it.
   for (const [id, h] of hechos) if (h.registro.tipo === 'compra') {
     const l = lineas.find(x => x.id === id), g = h.registro;
-    g.pago = { kind: 'purchase', counterparty_name: centavos(l.amount) === centavos(g.monto) ? g.nombre : g.parte };
+    g.pago = { kind: 'purchase', counterparty_name: Math.abs(centavos(l.amount) - centavos(g.monto)) <= 100 ? g.nombre : g.parte };
   }
   return hechos;
 }

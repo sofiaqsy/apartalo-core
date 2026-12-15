@@ -58,5 +58,9 @@ test('old compras by operation number: two in one transfer, one in two transfers
   expect([...m].map(([id, x]) => [id, x.registro.parte, x.como])).toEqual([
     ['a', 'Proveedor A · parte de 2 compras por S/ 700.00', 'operacion'], ['b', 'Proveedor A · parte de S/ 900.00', 'operacion'],
     ['c', 'Proveedor A · parte de S/ 900.00', 'operacion'], ['d', 'Proveedor A · parte de S/ 80.00', 'monto']]);
-  expect(emparejar([l('a', '2026-05-14', 701, '111222')], regs).size).toBe(0);
+  expect(emparejar([l('a', '2026-05-14', 702, '111222')], regs).size).toBe(0);
+  // Rounded up by less than S/ 1, and paid up to 30 days apart.
+  expect(emparejar([l('a', '2026-05-14', 700.5, '111222')], regs).size).toBe(1);
+  expect(emparejar([l('a', '2026-06-10', 650, '111222')], regs).size).toBe(1);
+  expect(emparejar([l('a', '2026-06-20', 650, '111222')], regs).size).toBe(0);
 });
