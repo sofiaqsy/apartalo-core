@@ -52,6 +52,16 @@ describe('client orders and report', () => {
     supabaseService.getOrdersByFarm.mockImplementation(async (farm, f) => ({ pedidos: f.orden === 'antiguos' ? PEDIDOS : [...PEDIDOS].reverse() }));
   });
 
+  test('the list asks for all the customers, not only the newest 50 (17 Dec 2026); limite still works', async () => {
+    supabaseService.getAddressesByCustomers.mockResolvedValue([]);
+    supabaseService.getGuestCustomers.mockResolvedValue([]);
+    const pedido = () => JSON.parse(global.fetch.mock.calls.filter(c => String(c[0]).includes('farm_customers_list')).pop()[1].body);
+    expect((await get(server, '/api/clientes/BIZ-002')).status).toBe(200);
+    expect(pedido().p_limit).toBe(500);
+    await get(server, '/api/clientes/BIZ-002?limite=20');
+    expect(pedido().p_limit).toBe(20);
+  });
+
   test('the customer orders come 20 at a time, newest first, asked by the customer id and phone', async () => {
     const r = await get(server, `/api/clientes/BIZ-002/${ID}/pedidos?offset=1&limit=2`);
     expect(r.status).toBe(200);

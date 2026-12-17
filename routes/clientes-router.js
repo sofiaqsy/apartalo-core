@@ -74,17 +74,21 @@ function mapCliente(p, addr) {
   };
 }
 
+const TODOS_LOS_CLIENTES = 500; // farm_customers_list gives at most 500
+
 // ── GET /:businessId — lista de clientes ─────────────────────────────────────
 
 router.get('/:businessId', async (req, res) => {
   try {
     const { businessId } = req.params;
-    const { buscar, ordenar, limite = 50 } = req.query;
+    const { buscar, ordenar, limite } = req.query;
 
     const negocio = negociosService.getById(businessId);
     if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
 
-    const limiteNum = parseInt(limite) || 50;
+    // All of them, up to the database's own limit (17 Dec 2026): Nuevo pedido searches inside this list on the phone, so
+    // with only the newest 50 an older customer could never be found.
+    const limiteNum = parseInt(limite) || TODOS_LOS_CLIENTES;
     // Only this business's clients, and for a seller only his (the database decides with the person's login).
     const lista = await req.clientes.rpc('farm_customers_list', { p_business_id: negocio.farmId, p_search: buscar || null, p_limit: limiteNum });
     if (!lista.ok) return res.status(lista.status === 400 ? 403 : 503).json({ error: 'No se pudieron cargar los clientes' });
