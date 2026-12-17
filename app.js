@@ -100,6 +100,16 @@ app.get('/health', (req, res) => {
   });
 });
 
+// A request that is not a GET may change orders (also through the database's own functions): the next list reads again.
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    const { olvidarPedidosLeidos } = require('./core/services/supabase-service');
+    const enviar = res.end;
+    res.end = function (...args) { olvidarPedidosLeidos(); return enviar.apply(this, args); };
+  }
+  next();
+});
+
 // Webhook de WhatsApp
 app.use('/webhook', webhookRouter);
 

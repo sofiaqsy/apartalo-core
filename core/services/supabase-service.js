@@ -1,4 +1,11 @@
 const axios = require('axios');
+const { crearLecturaCompartida } = require('./lectura-compartida');
+const { fechaLima, fechaLimaDosCifras, horaLima, fechaHoraLima } = require('./fecha-lima');
+
+// The orders of a business, read once for the requests that arrive together (17 Dec 2026). Every change to orders, their
+// items or payments clears it: here, and in app.js after any request that is not a GET.
+const lecturaPedidos = crearLecturaCompartida();
+const tocaPedidos = (path) => /^orders?(_|$)/.test(path);
 
 function base() {
   return (process.env.SUPABASE_URL || '').replace(/\/$/, '').replace(/\/rest\/v1$/, '');
@@ -23,15 +30,19 @@ async function get(path, params = {}) {
 
 async function post(path, body) {
   const url = `${base()}/rest/v1/${path}`;
-  const { data } = await axios.post(url, body, { headers: { ...headers(), Prefer: 'return=representation' } });
-  return data;
+  try {
+    const { data } = await axios.post(url, body, { headers: { ...headers(), Prefer: 'return=representation' } });
+    return data;
+  } finally { if (tocaPedidos(path)) lecturaPedidos.limpiar(); }
 }
 
 async function patch(path, params, body) {
   const qs = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const url = `${base()}/rest/v1/${path}?${qs}`;
-  const { data } = await axios.patch(url, body, { headers: { ...headers(), Prefer: 'return=representation' } });
-  return data;
+  try {
+    const { data } = await axios.patch(url, body, { headers: { ...headers(), Prefer: 'return=representation' } });
+    return data;
+  } finally { if (tocaPedidos(path)) lecturaPedidos.limpiar(); }
 }
 
 // ─── FARMS ────────────────────────────────────────────────────────────────────
@@ -698,8 +709,8 @@ function mapOrder(o, items = [], payments = []) {
   );
   return {
     id: o.order_number, supabaseId: o.id,
-    fecha: o.created_at ? new Date(o.created_at).toLocaleDateString('es-PE', { timeZone: 'America/Lima' }) : '',
-    hora:  o.created_at ? new Date(o.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '',
+    fecha: o.created_at ? fechaLima(o.created_at) : '',
+    hora:  o.created_at ? horaLima(o.created_at) : '',
     whatsapp: o.customer_phone || '', cliente: o.customer_name || '', telefono: o.customer_phone || '',
     clienteId: o.customer_id || null,
     // Soporte para delivery_method: 'pickup' (recojo en tienda)
@@ -726,7 +737,7 @@ function mapOrder(o, items = [], payments = []) {
       const srcEv = Array.isArray(i.source_event) ? i.source_event[0] : i.source_event;
       const roastDate = ev?.roasted_at || srcEv?.roasted_at || null;
       const roastedAt = roastDate
-        ? new Date(roastDate).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Lima' })
+        ? fechaLimaDosCifras(roastDate)
         : null;
       return {
         id: i.product_id, codigo: i.product_id, nombre: i.product_name,
@@ -765,14 +776,14 @@ function mapOrder(o, items = [], payments = []) {
       return fromPayStatus(ps);
     })(),
     montoPagado: montoCents > 0 ? montoCents / 100 : (o.paid_at ? (o.total_cents || 0) / 100 : 0),
-    fechaPago: o.paid_at ? new Date(o.paid_at).toLocaleDateString('es-PE', { timeZone: 'America/Lima' }) : '',
+    fechaPago: o.paid_at ? fechaLima(o.paid_at) : '',
     pagos: payments.map(p => ({
       id: p.id, monto: p.amount_cents / 100,
       fecha: p.created_at, // UTC ISO — el cliente convierte a zona horaria local
       nota: p.notes || ''
     })),
     evidencias,
-    fechaActualizacion: o.updated_at ? new Date(o.updated_at).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '',
+    fechaActualizacion: o.updated_at ? fechaHoraLima(o.updated_at) : '',
     fechaCompletado: o.delivered_at || null,
     tracking: {
       creadoEn: o.created_at, confirmedAt: o.confirmed_at,
@@ -782,16 +793,13 @@ function mapOrder(o, items = [], payments = []) {
   };
 }
 
-async function getOrdersByFarm(farmId, filters = {}) {
-  const { vista, estado, estadoPago, cliente, fecha, pagina = 1, limite = 50, orden, ids, comprador } = filters;
-
+// The orders of a business with their items and payments, as the database sends them. ids: only these orders.
+async function leerPedidos(farmId, ids) {
+  const nada = { orders: [], allPayments: [], allItems: [] };
   const itemRows = await get('order_items', { farm_id: `eq.${farmId}`, select: 'order_id' });
-  if (!itemRows.length) return { total: 0, pedidos: [], pagina: 1, totalPaginas: 0, hayMas: false };
-
-  // ids: only these orders, if they are of this farm (Comercialización, Últimos pagos; 4 Nov 2026).
   const pedidas = Array.isArray(ids) ? new Set(ids) : null;
   const orderIds = [...new Set(itemRows.map(i => i.order_id))].filter(id => !pedidas || pedidas.has(id));
-  if (!orderIds.length) return { total: 0, pedidos: [], pagina: 1, totalPaginas: 0, hayMas: false };
+  if (!orderIds.length) return nada;
   const idList = orderIds.join(',');
 
   const [orders, allPayments, allItems] = await Promise.all([
@@ -799,6 +807,18 @@ async function getOrdersByFarm(farmId, filters = {}) {
     get('order_payments', { order_id: `in.(${idList})`, select: `*,order_payment_proofs(*)`, order: 'created_at.asc' }),
     get('order_items',  { order_id: `in.(${idList})`, select: `*,output_lot:roast_output_lots(event:roast_events(roasted_at)),source_event:roast_events!source_event_id(roasted_at,status)` })
   ]);
+  return { orders, allPayments, allItems };
+}
+
+async function getOrdersByFarm(farmId, filters = {}) {
+  const { vista, estado, estadoPago, cliente, fecha, pagina = 1, limite = 50, orden, ids, comprador } = filters;
+
+  // ids: only these orders, if they are of this farm (Comercialización, Últimos pagos; 4 Nov 2026). It is never shared:
+  // a seller's list must not mix with the whole business's.
+  const { orders, allPayments, allItems } = Array.isArray(ids)
+    ? await leerPedidos(farmId, ids)
+    : await lecturaPedidos.leer(farmId, () => leerPedidos(farmId));
+  if (!orders.length) return { total: 0, pedidos: [], pagina: 1, totalPaginas: 0, hayMas: false };
 
   const payByOrder = {}, itemsByOrder = {};
   for (const p of allPayments) { if (!payByOrder[p.order_id]) payByOrder[p.order_id] = []; payByOrder[p.order_id].push(p); }
@@ -1402,7 +1422,9 @@ async function deleteRow(path, params) {
   const qs = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const url = `${base()}/rest/v1/${path}?${qs}`;
   const axios = require('axios');
-  await axios.delete(url, { headers: headers() });
+  try {
+    await axios.delete(url, { headers: headers() });
+  } finally { if (tocaPedidos(path)) lecturaPedidos.limpiar(); }
 }
 
 /**
@@ -1576,6 +1598,7 @@ module.exports = {
   upsertCustomerPrices,
   deleteCustomerPrice,
   getOrdersByFarm,
+  olvidarPedidosLeidos: lecturaPedidos.limpiar,
   getOrderByIdOrNumber,
   updateOrderStatus,
   updateOrderFields,
