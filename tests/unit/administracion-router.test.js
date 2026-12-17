@@ -1032,6 +1032,21 @@ describe('provider report and editing', () => {
     expect(fetchImpl.mock.calls[0][1].headers.Authorization).toBe('Bearer tk');
     await new Promise(res => server.close(res));
   });
+  test('the owner gets the gastos of the provider in the detail and in the report (17 Dec 2026)', async () => {
+    const fetchImpl = jest.fn(async url => reply(200, url.includes('area_expenses_recent_v7')
+      ? [{ id: 'EX-1', amount: 50, status: 'Pendiente de pago' }] : url.includes('monthly') ? null : { id: 'P-0001', puede_editar: true, dinero: { debe: 10 } }));
+    const app = express(); app.use(express.json());
+    app.use('/api/administracion', createAdministracionRouter({
+      getNegocio: () => ({ farmId: 'farm-rosal' }), verifyToken: async () => ({ uid: 'u' }), fetchImpl,
+      supabaseUrl: () => 'https://db.example', publishableKey: () => 'k',
+    }));
+    const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+    const base = '/api/administracion/BIZ-002/proveedores/P-0001';
+    expect((await call(server, base, { token: 't', method: 'GET' })).body.proveedor).toMatchObject({ le_debemos: 60, gastos: { n: 1 } });
+    expect((await call(server, `${base}/reporte`, { token: 't', method: 'GET' })).body.reporte).toMatchObject({ le_debemos: 60, gastos: { debe: 50 } });
+    expect(fetchImpl.mock.calls.every(c => c[1].headers.Authorization === 'Bearer t')).toBe(true);
+    await new Promise(res => server.close(res));
+  });
   test('edit forms map to the owner-only functions', () => {
     expect(FORMS.proveedor.fn).toBe('admin_register_party_v4');
     expect(toParams(FORMS.proveedor, { nombre: 'Entel', rol: 'service', codigo: '1234567' }, 'f'))

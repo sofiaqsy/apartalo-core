@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { extractBearer } = require('../core/middleware/auth');
+const gastosProveedor = require('../core/services/gastos-proveedor');
 const costoLote = require('../core/services/costo-lote');
 const estados = require('../core/services/estados-financieros');
 const { resumenAnio } = require('../core/services/resumen-anio');
@@ -1161,13 +1162,15 @@ function createAdministracionRouter({
   router.get('/:businessId/proveedores/:id', async (req, res) => {
     try {
       const id = String(req.params.id).slice(0, 40);
-      const [r, mensual] = await Promise.all([
+      const [r, mensual, gastos] = await Promise.all([
         db(req, 'rpc/party_detail_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_party_id: id } }),
         // Its monthly payment, if it has one (owners; fincas 0081, 16 Nov 2026).
         db(req, 'rpc/monthly_service_of_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_party_id: id } }),
+        // Its gastos, only for owners (17 Dec 2026; core/services/gastos-proveedor.js).
+        db(req, gastosProveedor.VISTA(req.admin.farmId, id)),
       ]);
       if (!r.ok) return sendDbError(res, r);
-      return res.json({ proveedor: { ...(r.data || {}), pago_mensual: mensual.ok ? mensual.data || null : null } });
+      return res.json({ proveedor: { ...(gastosProveedor.conGastos(r.data, gastos.ok ? gastos.data : null) || {}), pago_mensual: mensual.ok ? mensual.data || null : null } });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
@@ -1522,9 +1525,13 @@ function createAdministracionRouter({
 
   router.get('/:businessId/proveedores/:id/reporte', async (req, res) => {
     try {
-      const r = await db(req, 'rpc/party_report_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_party_id: String(req.params.id).slice(0, 40) } });
+      const id = String(req.params.id).slice(0, 40);
+      const [r, gastos] = await Promise.all([
+        db(req, 'rpc/party_report_v2', { method: 'POST', body: { p_business_id: req.admin.farmId, p_party_id: id } }),
+        db(req, gastosProveedor.VISTA(req.admin.farmId, id)),
+      ]);
       if (!r.ok) return sendDbError(res, r);
-      return res.json({ reporte: r.data });
+      return res.json({ reporte: gastosProveedor.conGastos(r.data, gastos.ok ? gastos.data : null) });
     } catch (err) {
       return res.status(502).json({ error: 'No se pudo conectar con la base de datos' });
     }
