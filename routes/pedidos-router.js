@@ -280,7 +280,7 @@ router.post('/:businessId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Error creando pedido:', error);
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 

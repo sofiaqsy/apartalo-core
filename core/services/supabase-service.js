@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { cantidadValida } = require('./cantidad-pedido');
 const { crearLecturaCompartida } = require('./lectura-compartida');
 const { fechaLima, fechaLimaDosCifras, horaLima, fechaHoraLima } = require('./fecha-lima');
 
@@ -424,6 +425,26 @@ async function updateCustomer(profileId, fields) {
 // ─── ORDERS ───────────────────────────────────────────────────────────────────
 
 async function createOrder({ customer, farmId, items, shippingAddress, notes, paymentMethod, currency = 'USD', shippingCents = 0, esPreventa = false, sourceEventId = null }) {
+  // Batch-fetch pack_size + unit from product_presentations so deductStockOnConfirm
+  // can calculate kgNeeded correctly for coffee FIFO deduction.
+  const presIds = [...new Set(items.map(i => i.presentacionId).filter(Boolean))];
+  const presPackMap = {}; // presentationId → { pack_size, unit }
+  if (presIds.length) {
+    try {
+      const presRows = await get('product_presentations', {
+        id: `in.(${presIds.join(',')})`,
+        select: 'id,pack_size,unit'
+      });
+      for (const r of presRows) presPackMap[r.id] = { pack_size: r.pack_size, unit: r.unit };
+    } catch (_) { /* non-fatal — pack_size stays null */ }
+  }
+
+  // Kilos can have decimals, bags and units cannot (17 Dec 2026). Checked before anything is saved.
+  for (const i of items) {
+    const pres = i.presentacionId ? presPackMap[i.presentacionId] : null;
+    i.quantity = cantidadValida(i.quantity, { unit: pres?.unit || i.unit, packSize: pres?.pack_size ?? i.packSize, nombre: i.productName });
+  }
+
   // ── Stock validation — skipped for pre-ventas (product not yet roasted) ──
   if (!esPreventa) for (const item of items) {
     // pack_size may not be sent by the client; fetch from DB when missing
@@ -509,20 +530,6 @@ async function createOrder({ customer, farmId, items, shippingAddress, notes, pa
 
   const order = orders[0];
   if (!order) throw new Error('Order creation failed');
-
-  // Batch-fetch pack_size + unit from product_presentations so deductStockOnConfirm
-  // can calculate kgNeeded correctly for coffee FIFO deduction.
-  const presIds = [...new Set(items.map(i => i.presentacionId).filter(Boolean))];
-  const presPackMap = {}; // presentationId → { pack_size, unit }
-  if (presIds.length) {
-    try {
-      const presRows = await get('product_presentations', {
-        id: `in.(${presIds.join(',')})`,
-        select: 'id,pack_size,unit'
-      });
-      for (const r of presRows) presPackMap[r.id] = { pack_size: r.pack_size, unit: r.unit };
-    } catch (_) { /* non-fatal — pack_size stays null */ }
-  }
 
   const orderItems = items.map(i => {
     const pres = i.presentacionId ? presPackMap[i.presentacionId] : null;
@@ -1365,20 +1372,21 @@ async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, 
   if (!order) throw new Error(`Pedido no encontrado: ${orderNumber}`);
 
   // Find the matching order_item
-  const itemsUrl = `${base()}/rest/v1/order_items?order_id=eq.${order.id}&select=id,unit_price_cents,quantity,line_total_cents${presentacionId ? `&presentation_id=eq.${presentacionId}` : ''}`;
+  const itemsUrl = `${base()}/rest/v1/order_items?order_id=eq.${order.id}&select=id,product_name,unit,pack_size,unit_price_cents,quantity,line_total_cents${presentacionId ? `&presentation_id=eq.${presentacionId}` : ''}`;
   const { data: items } = await axios.get(itemsUrl, { headers: headers() });
 
   let item = items[0];
   if (!item && codigo) {
     // fallback: match by product_name contains codigo
-    const allUrl = `${base()}/rest/v1/order_items?order_id=eq.${order.id}&select=id,unit_price_cents,quantity,line_total_cents`;
+    const allUrl = `${base()}/rest/v1/order_items?order_id=eq.${order.id}&select=id,product_name,unit,pack_size,unit_price_cents,quantity,line_total_cents`;
     const { data: allItems } = await axios.get(allUrl, { headers: headers() });
     item = allItems.find(i => i.id === codigo) || allItems[0];
   }
   if (!item) throw new Error('Item no encontrado en el pedido');
 
-  const newLineTotalCents = item.unit_price_cents * cantidad;
-  const fields = { quantity: cantidad, line_total_cents: newLineTotalCents };
+  const nueva = cantidadValida(cantidad, { unit: item.unit, packSize: item.pack_size, nombre: item.product_name });
+  const newLineTotalCents = Math.round(item.unit_price_cents * nueva); // whole cents, also with 67.5 kg
+  const fields = { quantity: nueva, line_total_cents: newLineTotalCents };
   if (grind !== undefined) fields.grind = grind || null;
 
   await patch('order_items', { id: `eq.${item.id}` }, fields);

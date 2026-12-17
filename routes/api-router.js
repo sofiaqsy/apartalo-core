@@ -497,7 +497,7 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
   try {
     const { businessId, pedidoId } = req.params;
     const { presentacionId, codigo, cantidad, grind } = req.body;
-    if (!cantidad || cantidad < 1) return res.status(400).json({ error: 'cantidad requerida' });
+    if (!(Number(cantidad) > 0)) return res.status(400).json({ error: 'cantidad requerida' });
     const negocio = negociosService.getById(businessId);
     if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
     if (!negocio.plataformaExterna) return res.status(400).json({ error: 'Solo disponible para pedidos Supabase' });
@@ -506,7 +506,7 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
     res.json({ success: true, ...result });
   } catch (error) {
     console.error('[Items] Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message });
   }
 });
 

@@ -37,9 +37,9 @@ function parseProductosPublico(productosStr) {
   // Un ítem por línea. La coma sólo separa ítems si lo que sigue empieza
   // con cantidad ("2x ..."): hay productos con comas en el nombre, como
   // "Blend de Caturra, Pache, typica", que antes se partían en tres.
-  return productosStr.split(/\n|,\s*(?=\d+\s*x\s)/i).map(line => {
-    const m = line.trim().match(/^(\d+)x?\s+(.+)$/i);
-    if (m) return { cantidad: parseInt(m[1]), nombre: stripPrecio(m[2]) };
+  return productosStr.split(/\n|,\s*(?=\d+(?:\.\d+)?\s*x\s)/i).map(line => {
+    const m = line.trim().match(/^(\d+(?:\.\d+)?)x?\s+(.+)$/i);
+    if (m) return { cantidad: parseFloat(m[1]), nombre: stripPrecio(m[2]) };
     const t = line.trim();
     if (t) return { cantidad: 1, nombre: stripPrecio(t) };
     return null;
