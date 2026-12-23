@@ -286,6 +286,9 @@ router.get('/:businessId/:clienteId/reporte', async (req, res) => {
   }
 });
 
+const { normalizePhone } = require('../core/services/identity-service');
+const WHATSAPP_INVALIDO = 'Escribe el WhatsApp con sus 9 dígitos, empezando con 9. El 51 se agrega solo.';
+
 // ── POST /:businessId — crear cliente ────────────────────────────────────────
 
 router.post('/:businessId', async (req, res) => {
@@ -299,7 +302,9 @@ router.post('/:businessId', async (req, res) => {
     const negocio = negociosService.getById(businessId);
     if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
 
-    const whatsappLimpio = whatsapp.replace(/[^0-9+]/g, '');
+    // Peru's 51 goes in front by itself (General Manager, 23 Dec 2026): the person types only the 9 digits.
+    const whatsappLimpio = normalizePhone(whatsapp);
+    if (!whatsappLimpio) return res.status(400).json({ error: WHATSAPP_INVALIDO });
 
     const nuevo = await supabaseService.createCustomer({
       fullName:     nombreResponsable || '',
@@ -335,7 +340,10 @@ router.put('/:businessId/:clienteId', async (req, res) => {
     const updates = {};
     if (nombreNegocio     !== undefined) updates.business_name = nombreNegocio;
     if (nombreResponsable !== undefined) updates.full_name      = nombreResponsable;
-    if (whatsapp          !== undefined) updates.phone          = whatsapp.replace(/[^0-9+]/g, '');
+    if (whatsapp          !== undefined) {
+      updates.phone = normalizePhone(whatsapp);
+      if (!updates.phone) return res.status(400).json({ error: WHATSAPP_INVALIDO });
+    }
 
     if (Object.keys(updates).length > 0) {
       await supabaseService.updateCustomer(clienteId, updates);
