@@ -57,13 +57,39 @@ function formatTelefono(raw) {
   return raw.toString().trim();
 }
 
+// The same 5 steps as the order detail in the app (GM, 24 Dec 2026):
+// 0 Pendiente, 1 Confirmado, 2 En preparación, 3 Enviado, 4 Entregado.
 function estadoToStep(estado) {
   const s = (estado || '').toUpperCase();
-  if (s === 'RECIBIDO' || s === 'COMPLETADO') return 4;
-  if (s === 'ENTREGADO') return 3;
-  if (s === 'EN_CAMINO' || s === 'EN CAMINO') return 2;
-  if (s === 'CONFIRMADO' || s === 'PREPARADO') return 1;
+  if (['ENTREGADO', 'RECIBIDO', 'COMPLETADO'].includes(s)) return 4;
+  if (['ENVIADO', 'EN_CAMINO', 'EN CAMINO'].includes(s)) return 3;
+  if (['EN_PREPARACION', 'LISTO', 'PREPARADO'].includes(s)) return 2;
+  if (s === 'CONFIRMADO') return 1;
   return 0;
+}
+
+// Where the order goes, as the app shows it: for a national shipment with an agency chosen in
+// Editar entrega, the agency (courier · agency, its address and district); otherwise the address.
+function destinoPublico(pedido) {
+  const telefono = formatTelefono(pedido.telefono || pedido.whatsapp || '');
+  const referencia = pedido.referencia || '';
+  if ((pedido.tipoEnvio || '').toUpperCase() === 'NACIONAL' && pedido.agenciaEnvio) {
+    return {
+      nombre:    [pedido.empresaEnvio, pedido.agenciaEnvio].filter(Boolean).join(' · '),
+      direccion: pedido.agenciaDireccion || '',
+      ciudad:    pedido.agenciaCiudad || '',
+      referencia,
+      telefono,
+    };
+  }
+  return {
+    nombre:    pedido.pickupName || '',
+    direccion: pedido.direccion || pedido.pickupAddress || '',
+    ciudad:    [pedido.ciudad, pedido.departamento].filter(Boolean).join(', ') || pedido.pickupCiudad || '',
+    referencia,
+    // Para que quien entrega pueda llamar al cliente desde la página.
+    telefono,
+  };
 }
 
 // ── GET /api/track/:businessId/:pedidoId ─────────────────
@@ -95,14 +121,7 @@ router.get('/:businessId/:pedidoId', async (req, res) => {
       ciudad:    negocio.configExtra?.departamento     || negocio.ciudad    || '',
     };
 
-    const destino = {
-      nombre:    '',
-      direccion: pedido.direccion   || '',
-      ciudad:    [pedido.ciudad, pedido.departamento].filter(Boolean).join(', '),
-      referencia: pedido.referencia || '',
-      // Para que quien entrega pueda llamar al cliente desde la página.
-      telefono:  formatTelefono(pedido.telefono || pedido.whatsapp || ''),
-    };
+    const destino = destinoPublico(pedido);
 
     res.json({
       id:           pedido.id,
@@ -152,7 +171,7 @@ router.post('/:businessId/:pedidoId/confirmar', async (req, res) => {
     const pedido = await supabaseService.getOrderByIdOrNumber(pedidoId);
     if (!pedido) return res.status(404).json({ error: 'Pedido no encontrado' });
 
-    const nuevoEstado  = tipo === 'entrega' ? 'ENTREGADO' : 'RECIBIDO';
+    const nuevoEstado  = 'ENTREGADO';
     const stepActual   = estadoToStep(pedido.estado);
     const stepNuevo    = estadoToStep(nuevoEstado);
 
@@ -178,3 +197,4 @@ router.post('/:businessId/:pedidoId/confirmar', async (req, res) => {
 });
 
 module.exports = router;
+module.exports._test = { estadoToStep, destinoPublico };

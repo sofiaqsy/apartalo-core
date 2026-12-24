@@ -338,15 +338,16 @@
   const businessId = parts[1];
   const pedidoId   = parts[2];
 
+  // The same steps and names as the order in the app (24 Dec 2026).
   const STEPS = [
-    'Pedido creado',
-    'Preparado y despachado',
-    'En camino al destino',
-    'Entrega confirmada',
-    'Recepción confirmada',
+    'Pendiente',
+    'Confirmado',
+    'En preparación',
+    'Enviado',
+    'Entregado',
   ];
-  const PILL_CLASS = ['pill-pending','pill-pending','pill-transit','pill-done','pill-done'];
-  const PILL_LABEL = ['Pendiente','Preparando','En camino','Entregado','Recibido'];
+  const PILL_CLASS = ['pill-pending','pill-pending','pill-pending','pill-transit','pill-done'];
+  const PILL_LABEL = STEPS;
 
   // ── Toast ──
   function toast(msg, type = '') {
