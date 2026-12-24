@@ -192,7 +192,7 @@ router.post('/:businessId', async (req, res) => {
     const { businessId } = req.params;
     const {
       whatsapp, cliente, telefono, direccion, productos, total,
-      observaciones, tipoEnvio, empresaEnvio, notificarCliente,
+      observaciones, tipoEnvio, empresaEnvio, agenciaEnvio, notificarCliente,
       estadoPago, montoPagado, ciudad, departamento,
       tipo, sourceEventId, negocioSolicitante
     } = req.body;
@@ -248,7 +248,9 @@ router.post('/:businessId', async (req, res) => {
         city: ciudadFinal,
         department: departamentoFinal,
         tipo: tipoEnvioFinal,
-        courier: empresaEnvio || ''
+        courier: empresaEnvio || '',
+        // Destination agency of the courier (General Manager, 24 Dec 2026): the order's own shipping data.
+        agency: agenciaEnvio || ''
       },
       notes:          notasFinal,
       esPreventa,
