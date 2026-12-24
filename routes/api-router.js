@@ -511,6 +511,13 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
   }
 });
 
+// Package typed in Editar entrega: kg and box in cm ("1,5" or "1.5").
+function paqueteDe({ pesoKg, cajaLargo, cajaAncho, cajaAlto } = {}) {
+  const n = v => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : null; };
+  const l = n(cajaLargo), a = n(cajaAncho), h = n(cajaAlto);
+  return { pesoKg: n(pesoKg) || 0, caja: l && a && h ? { largo: l, ancho: a, alto: h } : null };
+}
+
 // Información de entrega editable (24 Dec 2026): current delivery, package, 3 nearest Shalom agencies, suggested price.
 router.get('/pedidos/:businessId/:pedidoId/entrega', guards.order, async (req, res) => {
   try {
@@ -527,11 +534,10 @@ router.get('/pedidos/:businessId/:pedidoId/entrega', guards.order, async (req, r
 // Price for a package the person typed (kg and box), to the order's destination.
 router.post('/pedidos/:businessId/:pedidoId/entrega/cotizar', guards.order, async (req, res) => {
   try {
-    const { pesoKg, cajaLargo, cajaAncho, cajaAlto } = req.body || {};
-    const n = v => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : null; };
-    const l = n(cajaLargo), a = n(cajaAncho), h = n(cajaAlto);
-    const paquete = { pesoKg: n(pesoKg) || 0, caja: l && a && h ? { largo: l, ancho: a, alto: h } : null };
-    res.json({ success: true, paquete, precio: await supabaseService.cotizarEntrega(req.params.pedidoId, paquete) });
+    const { pesoKg, cajaLargo, cajaAncho, cajaAlto, agenciaId } = req.body || {};
+    const paquete = paqueteDe({ pesoKg, cajaLargo, cajaAncho, cajaAlto });
+    // precio stays as before; sugeridas and agenciaRecibe follow the package (agencies too small are left out).
+    res.json({ success: true, paquete, ...(await supabaseService.cotizarEntrega(req.params.pedidoId, paquete, agenciaId)) });
   } catch (error) {
     console.error('[Entrega cotizar] Error:', error.message);
     res.status(error.status || 500).json({ error: error.message });
@@ -555,10 +561,13 @@ router.put('/pedidos/:businessId/:pedidoId/entrega', guards.order, async (req, r
   }
 });
 
-// Shalom agencies search (Ver más agencias), 20 per page.
+// Shalom agencies search (Ver más agencias), 20 per page. With the package (pesoKg, cajaLargo...),
+// agencies too small for it are left out.
 router.get('/shalom/agencias', async (req, res) => {
   try {
-    res.json({ success: true, ...(await supabaseService.buscarShalomAgencias(req.query.q || '', req.query.pagina)) });
+    const paquete = paqueteDe(req.query);
+    const conPaquete = paquete.pesoKg > 0 || paquete.caja;
+    res.json({ success: true, ...(await supabaseService.buscarShalomAgencias(req.query.q || '', req.query.pagina, conPaquete ? paquete : null)) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

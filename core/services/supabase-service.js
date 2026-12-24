@@ -1437,7 +1437,7 @@ async function getOrderPackage(orderNumber) {
 let _agenciasCache = { at: 0, rows: [] };
 async function getShalomAgencies() {
   if (Date.now() - _agenciasCache.at < 60 * 60 * 1000 && _agenciasCache.rows.length) return _agenciasCache.rows;
-  const rows = await get('shalom_agencies', { select: 'id,name,department,city,district,address,hours,phone,lat,lng,is_active', limit: 2000 });
+  const rows = await get('shalom_agencies', { select: 'id,name,department,city,district,address,hours,phone,lat,lng,is_active,shalom_type', limit: 2000 });
   _agenciasCache = { at: Date.now(), rows };
   return rows;
 }
@@ -1476,26 +1476,32 @@ async function getOrderEntrega(orderNumber) {
     actual: {
       tipo: (a.tipo || '').toUpperCase() || 'LOCAL',
       courier: a.courier || '',
-      agencia: agencia ? entrega.buscarAgencias([agencia], '').agencias[0] : (a.agency ? { id: null, nombre: a.agency, direccion: a.agency_address || '' } : null),
+      agencia: agencia ? entrega.agenciaApi(agencia, null, paquete) : (a.agency ? { id: null, nombre: a.agency, direccion: a.agency_address || '' } : null),
       costoEnvio: (order.shipping_cents || 0) / 100,
       paquete: a.package || null,
     },
     destino,
     estimado,
     paquete,
-    sugeridas: entrega.sugerirAgencias(agencias, destino, 3),
+    sugeridas: entrega.sugerirAgencias(agencias, destino, 3, paquete),
     precio: entrega.precioShalom(paquete, destino.departamento),
   };
 }
 
-async function cotizarEntrega(orderNumber, paquete) {
+// Price for the package, and the nearest agencies that can receive it.
+async function cotizarEntrega(orderNumber, paquete, agenciaId) {
   const order = await orderForEntrega(orderNumber);
-  const destino = await destinoDePedido(order);
-  return entrega.precioShalom(paquete, destino.departamento);
+  const [agencias, destino] = await Promise.all([getShalomAgencies(), destinoDePedido(order)]);
+  const elegida = agenciaId ? agencias.find(x => x.id === agenciaId) : null;
+  return {
+    precio: entrega.precioShalom(paquete, destino.departamento),
+    sugeridas: entrega.sugerirAgencias(agencias, destino, 3, paquete),
+    agenciaRecibe: elegida ? entrega.recibePaquete(elegida, paquete) : null,
+  };
 }
 
-async function buscarShalomAgencias(q, pagina) {
-  return entrega.buscarAgencias(await getShalomAgencies(), q, pagina);
+async function buscarShalomAgencias(q, pagina, paquete) {
+  return entrega.buscarAgencias(await getShalomAgencies(), q, pagina, 20, paquete);
 }
 
 async function saveOrderEntrega(orderNumber, { tipo, agenciaId, costoEnvio, paquete }) {

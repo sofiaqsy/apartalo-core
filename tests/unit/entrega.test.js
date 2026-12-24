@@ -87,3 +87,37 @@ describe('nuevaDireccionEnvio', () => {
     expect(() => nuevaDireccionEnvio(actual, { tipo: 'X' })).toThrow();
   });
 });
+
+describe('what each Shalom agency receives (Shalom Pro, 24 Dec 2026)', () => {
+  const { recibePaquete } = require('../../core/services/entrega');
+  const micro = { id: 'm', name: 'Agencia Micro', department: 'Lima', district: 'Lima', lat: -12.06, lng: -77.04, shalom_type: 'MICRO' };
+  const mediana = { id: 'd', name: 'Agencia Mediana', department: 'Lima', district: 'Lima', lat: -12.07, lng: -77.05, shalom_type: 'MEDIANA' };
+  const sinTipo = { id: 's', name: 'Agencia Sin Tipo', department: 'Lima', district: 'Lima', lat: -12.08, lng: -77.06, shalom_type: null };
+  const cubo90 = { pesoKg: 3.6, caja: { largo: 90, ancho: 90, alto: 90 } };
+
+  test('a Micro agency receives up to 25 kg / 0.12 m3', () => {
+    expect(recibePaquete(micro, { pesoKg: 3.6, caja: null })).toBe(true);
+    expect(recibePaquete(micro, cubo90)).toBe(false);
+    expect(recibePaquete(micro, { pesoKg: 30, caja: null })).toBe(false);
+    expect(recibePaquete(mediana, cubo90)).toBe(true);
+  });
+
+  test('no type or no package: unknown, never hidden', () => {
+    expect(recibePaquete(sinTipo, cubo90)).toBeNull();
+    expect(recibePaquete(micro, null)).toBeNull();
+  });
+
+  test('the suggestions and the search leave out agencies too small for the package', () => {
+    const ag = [micro, mediana, sinTipo];
+    expect(sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3, cubo90).map(a => a.nombre)).toEqual(['Agencia Mediana', 'Agencia Sin Tipo']);
+    expect(sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3).length).toBe(3);
+    expect(buscarAgencias(ag, 'agencia', 1, 20, cubo90).agencias.map(a => a.nombre)).toEqual(['Agencia Mediana', 'Agencia Sin Tipo']);
+    const m = sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3).find(a => a.id === 'm');
+    expect(m.recibeHasta).toBe('hasta 25 kg / 0.12 m³');
+  });
+
+  test('saving refuses an agency that cannot receive the package', () => {
+    expect(() => nuevaDireccionEnvio({}, { tipo: 'NACIONAL', agencia: micro, paquete: cubo90 })).toThrow(/recibe hasta 25 kg/);
+    expect(nuevaDireccionEnvio({}, { tipo: 'NACIONAL', agencia: mediana, paquete: cubo90 }).agency).toBe('Agencia Mediana');
+  });
+});
