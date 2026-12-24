@@ -24,7 +24,7 @@ const PUBLICO_GET = [
 ];
 const CON_NEGOCIO = /^\/(push-token|conversaciones|pedidos|clientes|precios-cliente|productos|recetas|preventas)\/([^/]+)/;
 const DEBUG_NEGOCIO = /^\/debug\/negocio\/([^/]+)/;
-const PROPIAS = /^\/(mensaje|negocios|upload\/voucher|debug)(\/|$)/;
+const PROPIAS = /^\/(mensaje|negocios|upload\/voucher|debug|shalom)(\/|$)/;
 router.use((req, res, next) => {
   if (req.method === 'GET' && PUBLICO_GET.some(r => r.test(req.path))) return next();
   const m = req.path.match(CON_NEGOCIO) || req.path.match(DEBUG_NEGOCIO);
@@ -508,6 +508,59 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
   } catch (error) {
     console.error('[Items] Error:', error.message);
     res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+// Información de entrega editable (24 Dec 2026): current delivery, package, 3 nearest Shalom agencies, suggested price.
+router.get('/pedidos/:businessId/:pedidoId/entrega', guards.order, async (req, res) => {
+  try {
+    const negocio = negociosService.getById(req.params.businessId);
+    if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
+    if (!negocio.plataformaExterna) return res.status(400).json({ error: 'Solo disponible para pedidos Supabase' });
+    res.json({ success: true, ...(await supabaseService.getOrderEntrega(req.params.pedidoId)) });
+  } catch (error) {
+    console.error('[Entrega] Error:', error.message);
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+// Price for a package the person typed (kg and box), to the order's destination.
+router.post('/pedidos/:businessId/:pedidoId/entrega/cotizar', guards.order, async (req, res) => {
+  try {
+    const { pesoKg, cajaLargo, cajaAncho, cajaAlto } = req.body || {};
+    const n = v => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : null; };
+    const l = n(cajaLargo), a = n(cajaAncho), h = n(cajaAlto);
+    const paquete = { pesoKg: n(pesoKg) || 0, caja: l && a && h ? { largo: l, ancho: a, alto: h } : null };
+    res.json({ success: true, paquete, precio: await supabaseService.cotizarEntrega(req.params.pedidoId, paquete) });
+  } catch (error) {
+    console.error('[Entrega cotizar] Error:', error.message);
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+router.put('/pedidos/:businessId/:pedidoId/entrega', guards.order, async (req, res) => {
+  try {
+    const negocio = negociosService.getById(req.params.businessId);
+    if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
+    if (!negocio.plataformaExterna) return res.status(400).json({ error: 'Solo disponible para pedidos Supabase' });
+    const { tipo, agenciaId, costoEnvio, pesoKg, cajaLargo, cajaAncho, cajaAlto } = req.body || {};
+    const n = v => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : null; };
+    const l = n(cajaLargo), a = n(cajaAncho), h = n(cajaAlto);
+    const paquete = { pesoKg: n(pesoKg), caja: l && a && h ? { largo: l, ancho: a, alto: h } : null };
+    const r = await supabaseService.saveOrderEntrega(req.params.pedidoId, { tipo, agenciaId, costoEnvio, paquete });
+    res.json({ success: true, mensaje: 'Entrega guardada', ...r });
+  } catch (error) {
+    console.error('[Entrega guardar] Error:', error.message);
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+// Shalom agencies search (Ver más agencias), 20 per page.
+router.get('/shalom/agencias', async (req, res) => {
+  try {
+    res.json({ success: true, ...(await supabaseService.buscarShalomAgencias(req.query.q || '', req.query.pagina)) });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 

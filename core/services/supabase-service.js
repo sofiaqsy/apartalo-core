@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { paqueteApi, estimarPaquete } = require('./paquete');
+const entrega = require('./entrega');
 const { cantidadValida } = require('./cantidad-pedido');
 const { crearLecturaCompartida } = require('./lectura-compartida');
 const { fechaLima, fechaLimaDosCifras, horaLima, fechaHoraLima } = require('./fecha-lima');
@@ -1428,6 +1429,84 @@ async function getOrderPackage(orderNumber) {
   return estimarPaquete(items.map(i => ({ nombre: i.product_name, cantidad: i.quantity, ...(byId.get(i.presentation_id) || {}) })));
 }
 
+// ─── ENTREGA (24 Dec 2026) ─────────────────────────────────────────────────────
+let _agenciasCache = { at: 0, rows: [] };
+async function getShalomAgencies() {
+  if (Date.now() - _agenciasCache.at < 60 * 60 * 1000 && _agenciasCache.rows.length) return _agenciasCache.rows;
+  const rows = await get('shalom_agencies', { select: 'id,name,department,city,district,address,hours,phone,lat,lng,is_active', limit: 2000 });
+  _agenciasCache = { at: Date.now(), rows };
+  return rows;
+}
+
+async function orderForEntrega(orderNumber) {
+  const orders = await get('orders', { order_number: `eq.${orderNumber}`, select: 'id,customer_id,shipping_address,shipping_cents' });
+  const order = orders[0];
+  if (!order) { const e = new Error(`Pedido no encontrado: ${orderNumber}`); e.status = 404; throw e; }
+  return order;
+}
+
+// Where the order goes: the order's own address, and the district from the customer's main address.
+async function destinoDePedido(order) {
+  const a = order.shipping_address || {};
+  let distrito = a.district || '';
+  if (!distrito && order.customer_id) {
+    const dirs = await get('customer_addresses', { customer_id: `eq.${order.customer_id}`, select: 'district,department,is_primary', order: 'is_primary.desc', limit: 1 });
+    distrito = dirs[0]?.district || '';
+  }
+  return { distrito, ciudad: a.city || '', departamento: a.department || '' };
+}
+
+function paqueteGuardado(pkg) {
+  if (!pkg) return null;
+  const caja = pkg.caja && pkg.caja.largo && pkg.caja.ancho && pkg.caja.alto ? pkg.caja : null;
+  return { pesoKg: Number(pkg.pesoKg) || 0, caja };
+}
+
+async function getOrderEntrega(orderNumber) {
+  const order = await orderForEntrega(orderNumber);
+  const [agencias, destino, estimado] = await Promise.all([getShalomAgencies(), destinoDePedido(order), getOrderPackage(orderNumber)]);
+  const a = order.shipping_address || {};
+  const paquete = paqueteGuardado(a.package) || { pesoKg: estimado.pesoKg, caja: estimado.caja };
+  const agencia = a.agency_id ? agencias.find(x => x.id === a.agency_id) : null;
+  return {
+    actual: {
+      tipo: (a.tipo || '').toUpperCase() || 'LOCAL',
+      courier: a.courier || '',
+      agencia: agencia ? entrega.buscarAgencias([agencia], '').agencias[0] : (a.agency ? { id: null, nombre: a.agency, direccion: a.agency_address || '' } : null),
+      costoEnvio: (order.shipping_cents || 0) / 100,
+      paquete: a.package || null,
+    },
+    destino,
+    estimado,
+    paquete,
+    sugeridas: entrega.sugerirAgencias(agencias, destino, 3),
+    precio: entrega.precioShalom(paquete, destino.departamento),
+  };
+}
+
+async function cotizarEntrega(orderNumber, paquete) {
+  const order = await orderForEntrega(orderNumber);
+  const destino = await destinoDePedido(order);
+  return entrega.precioShalom(paquete, destino.departamento);
+}
+
+async function buscarShalomAgencias(q, pagina) {
+  return entrega.buscarAgencias(await getShalomAgencies(), q, pagina);
+}
+
+async function saveOrderEntrega(orderNumber, { tipo, agenciaId, costoEnvio, paquete }) {
+  const order = await orderForEntrega(orderNumber);
+  let agencia = null;
+  if (String(tipo || '').toUpperCase() === 'NACIONAL') {
+    agencia = (await getShalomAgencies()).find(x => x.id === agenciaId && x.is_active !== false) || null;
+  }
+  const direccion = entrega.nuevaDireccionEnvio(order.shipping_address || {}, { tipo, agencia, paquete });
+  await patch('orders', { id: `eq.${order.id}` }, { shipping_address: direccion });
+  const costo = Number(String(costoEnvio ?? '').replace(',', '.'));
+  if (Number.isFinite(costo) && costo >= 0) await updateOrderShipping(orderNumber, Math.round(costo * 100));
+  return getOrderEntrega(orderNumber);
+}
+
 async function updateOrderShipping(orderNumber, shippingCents) {
   const shipping = Math.round(shippingCents || 0);
   const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents,discount_cents`;
@@ -1593,6 +1672,7 @@ module.exports = {
   // reuse the same base URL and service-role headers instead of duplicating them.
   get, post, patch, deleteRow,
   getOrderPackage,
+  getOrderEntrega, cotizarEntrega, buscarShalomAgencias, saveOrderEntrega,
   getRawSalesCounts,
   getAdminFarmsByPhone,
   getFarm,

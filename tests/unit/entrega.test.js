@@ -1,0 +1,83 @@
+const { coincide, sugerirAgencias, buscarAgencias, precioShalom, nuevaDireccionEnvio } = require('../../core/services/entrega');
+
+const U = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const AG = [
+  { id: U(1), name: 'Agencia Centro', department: 'Lima', city: 'Lima', district: 'Cercado Lima', address: 'Jr. Uno 100', lat: -12.05, lng: -77.04 },
+  { id: U(2), name: 'Agencia Norte', department: 'Lima', city: 'Lima', district: 'Comas', address: 'Av. Dos 200', lat: -11.92, lng: -77.04 },
+  { id: U(3), name: 'Agencia Sur', department: 'Lima', city: 'Lima', district: 'Villa el Salvador', address: 'Av. Tres 300', lat: -12.20, lng: -76.95 },
+  { id: U(4), name: 'Agencia Breña', department: 'Lima', city: 'Lima', district: 'Breña', address: 'Av. Cuatro 400', lat: -12.06, lng: -77.05 },
+  { id: U(5), name: 'Agencia Huancayo', department: 'Junin', city: 'Huancayo', district: 'Huancayo', address: 'Calle Cinco', lat: -12.07, lng: -75.21 },
+  { id: U(6), name: 'Agencia Cerrada', department: 'Lima', city: 'Lima', district: 'Cercado Lima', address: 'X', lat: -12.05, lng: -77.04, is_active: false },
+];
+
+describe('coincide', () => {
+  test('ignores accents and capitals, and a part matches', () => {
+    expect(coincide('Lima', 'Cercado Lima')).toBe(true);
+    expect(coincide('BREÑA', 'brena')).toBe(true);
+    expect(coincide('Comas', 'Ate')).toBe(false);
+    expect(coincide('', 'Lima')).toBe(false);
+  });
+});
+
+describe('sugerirAgencias', () => {
+  test('nearest first, only the department, never a closed one', () => {
+    const r = sugerirAgencias(AG, { distrito: 'Lima', departamento: 'Lima' });
+    expect(r.map(a => a.nombre)).toEqual(['Agencia Centro', 'Agencia Breña', 'Agencia Norte']);
+    expect(r[0].distanciaKm).toBe(0);
+    expect(r.find(a => a.nombre === 'Agencia Cerrada')).toBeUndefined();
+  });
+  test('another department', () => {
+    expect(sugerirAgencias(AG, { distrito: 'Huancayo', departamento: 'Junín' }).map(a => a.nombre)).toEqual(['Agencia Huancayo']);
+  });
+});
+
+describe('buscarAgencias', () => {
+  test('by words in any field, 20 per page', () => {
+    expect(buscarAgencias(AG, 'comas').agencias.map(a => a.nombre)).toEqual(['Agencia Norte']);
+    expect(buscarAgencias(AG, 'av lima').agencias.length).toBe(3);
+    const r = buscarAgencias(AG, '', 1, 2);
+    expect(r.agencias.length).toBe(2);
+    expect(r.hayMas).toBe(true);
+  });
+});
+
+describe('precioShalom (Villa Rica to Lima, 24 Dec 2026)', () => {
+  test('a box that fits L costs the L price', () => {
+    expect(precioShalom({ pesoKg: 1.2, caja: { largo: 20, ancho: 20, alto: 40 } }, 'Lima'))
+      .toMatchObject({ precio: 26, talla: 'L', dias: 3, segun: 'caja' });
+  });
+  test('Otra medida: the biggest of L, kg and m3 (the 60 cm box costs S/ 74)', () => {
+    expect(precioShalom({ pesoKg: 1, caja: { largo: 60, ancho: 60, alto: 60 } }, 'lima').precio).toBe(74);
+    expect(precioShalom({ pesoKg: 40, caja: { largo: 50, ancho: 40, alto: 30 } }, 'Lima').precio).toBe(60);
+  });
+  test('without a box it uses the weight', () => {
+    expect(precioShalom({ pesoKg: 0.4 }, 'Lima')).toMatchObject({ precio: 10, talla: 'XS', segun: 'peso' });
+  });
+  test('a destination not checked yet has no price, and says why', () => {
+    const r = precioShalom({ pesoKg: 1 }, 'Cusco');
+    expect(r.precio).toBeNull();
+    expect(r.motivo).toMatch(/Cusco/);
+  });
+  test('nothing known', () => {
+    expect(precioShalom({}, 'Lima').precio).toBeNull();
+  });
+});
+
+describe('nuevaDireccionEnvio', () => {
+  const actual = { line1: 'Av. Uno 1', city: 'Lima', department: 'Lima', tipo: 'LOCAL', courier: '', agency: '' };
+  test('Nacional keeps the address and saves the agency and package', () => {
+    const r = nuevaDireccionEnvio(actual, { tipo: 'nacional', agencia: AG[0], paquete: { pesoKg: 3.6 } });
+    expect(r).toMatchObject({ line1: 'Av. Uno 1', tipo: 'NACIONAL', courier: 'Shalom', agency: 'Agencia Centro', agency_id: U(1), agency_district: 'Cercado Lima', package: { pesoKg: 3.6 } });
+  });
+  test('back to Local removes the agency', () => {
+    const nac = nuevaDireccionEnvio(actual, { tipo: 'NACIONAL', agencia: AG[0] });
+    const r = nuevaDireccionEnvio(nac, { tipo: 'LOCAL' });
+    expect(r.agency).toBe('');
+    expect(r.agency_id).toBeUndefined();
+    expect(r.line1).toBe('Av. Uno 1');
+  });
+  test('Nacional without agency, or an unknown type, is refused', () => {
+    expect(() => nuevaDireccionEnvio(actual, { tipo: 'NACIONAL' })).toThrow('agencia');
+    expect(() => nuevaDireccionEnvio(actual, { tipo: 'X' })).toThrow();
+  });
+});
