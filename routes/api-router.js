@@ -511,6 +511,23 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
   }
 });
 
+// Agregar producto (order detail, 24 Dec 2026): only while the order is pending; the price comes from the catalog.
+router.post('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, res) => {
+  try {
+    const { businessId, pedidoId } = req.params;
+    const { productoId, presentacionId, cantidad, grind, nombre } = req.body || {};
+    if (!(Number(cantidad) > 0)) return res.status(400).json({ error: 'Escribe la cantidad.' });
+    const negocio = negociosService.getById(businessId);
+    if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
+    if (!negocio.plataformaExterna) return res.status(400).json({ error: 'Solo disponible para pedidos Supabase' });
+    const result = await supabaseService.addOrderItem(pedidoId, { productoId, presentacionId, cantidad, grind, nombre });
+    res.status(201).json({ success: true, ...result });
+  } catch (error) {
+    console.error('[Items add] Error:', error.message);
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
 // Package typed in Editar entrega: kg and box in cm ("1,5" or "1.5").
 function paqueteDe({ pesoKg, cajaLargo, cajaAncho, cajaAlto } = {}) {
   const n = v => { const x = Number(String(v ?? '').replace(',', '.')); return x > 0 ? x : null; };

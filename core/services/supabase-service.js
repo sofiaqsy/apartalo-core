@@ -2,6 +2,7 @@ const axios = require('axios');
 const { paqueteApi, estimarPaquete } = require('./paquete');
 const entrega = require('./entrega');
 const { cantidadValida } = require('./cantidad-pedido');
+const agregarProducto = require('./agregar-producto');
 const { crearLecturaCompartida } = require('./lectura-compartida');
 const { fechaLima, fechaLimaDosCifras, horaLima, fechaHoraLima } = require('./fecha-lima');
 
@@ -1419,6 +1420,77 @@ async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, 
   return { subtotal: newSubtotalCents / 100, total: newTotalCents / 100 };
 }
 
+// Adds a product to a pending order (order detail "Agregar producto", 24 Dec 2026). The price comes from the catalog,
+// never from the app. The same presentation and grind already in the order gets the new quantity added instead.
+async function addOrderItem(orderNumber, { productoId, presentacionId, cantidad, grind, nombre }) {
+  const orders = await get('orders', { order_number: `eq.${orderNumber}`, select: 'id,status,customer_id,shipping_cents,discount_cents' });
+  const order = orders[0];
+  if (!order) { const e = new Error(`Pedido no encontrado: ${orderNumber}`); e.status = 404; throw e; }
+  if (!agregarProducto.puedeAgregar(order.status)) {
+    const e = new Error('Solo se agregan productos a un pedido pendiente.'); e.status = 409; throw e;
+  }
+  if (!productoId) { const e = new Error('Elige un producto.'); e.status = 400; throw e; }
+
+  const items = await get('order_items', { order_id: `eq.${order.id}`, select: 'id,farm_id,presentation_id,grind,quantity,line_total_cents' });
+  const productos = await get('products', { id: `eq.${productoId}`, select: 'id,name,price_cents,farm_id' });
+  const producto = productos[0];
+  if (!producto) { const e = new Error('Producto no encontrado.'); e.status = 404; throw e; }
+  const farmId = items[0]?.farm_id || producto.farm_id;
+  if (producto.farm_id !== farmId) { const e = new Error('El producto es de otro negocio.'); e.status = 400; throw e; }
+
+  let presentacion = null;
+  if (presentacionId) {
+    const pres = await get('product_presentations', {
+      id: `eq.${presentacionId}`, product_id: `eq.${producto.id}`,
+      select: 'id,pack_size,unit,price_cents,b2b_price_cents,min_order_qty',
+    });
+    presentacion = pres[0];
+    if (!presentacion) { const e = new Error('Presentación no encontrada.'); e.status = 404; throw e; }
+  }
+
+  const igual = items.find(i => (i.presentation_id || null) === (presentacion?.id || null)
+    && (i.grind || null) === (grind || null) && presentacion);
+  const nombreLinea = agregarProducto.nombreDeLinea(nombre, producto);
+  const qty = cantidadValida(Number(cantidad) + Number(igual?.quantity || 0), { unit: presentacion?.unit, packSize: presentacion?.pack_size, nombre: nombreLinea });
+
+  let precioCliente = 0;
+  if (order.customer_id && presentacion) {
+    const precios = await getCustomerPrices(order.customer_id);
+    precioCliente = Number(precios.find(r => r.presentation_id === presentacion.id)?.price_cents || 0);
+  }
+  const unitPriceCents = agregarProducto.precioUnitarioCents({ precioCliente, presentacion, producto, cantidad: qty });
+  const lineTotalCents = Math.round(unitPriceCents * qty);
+
+  let itemId;
+  if (igual) {
+    await patch('order_items', { id: `eq.${igual.id}` }, { quantity: qty, unit_price_cents: unitPriceCents, line_total_cents: lineTotalCents });
+    itemId = igual.id;
+  } else {
+    const rows = await post('order_items', [{
+      order_id: order.id,
+      farm_id: farmId,
+      product_id: producto.id,
+      product_name: nombreLinea,
+      unit: presentacion?.unit || 'unidad',
+      pack_size: presentacion?.pack_size ?? null,
+      presentation_id: presentacion?.id || null,
+      grind: grind || null,
+      quantity: qty,
+      unit_price_cents: unitPriceCents,
+      line_total_cents: lineTotalCents,
+      commission_rate: 0.10,
+      commission_cents: Math.round(lineTotalCents * 0.10),
+      payout_cents: Math.round(lineTotalCents * 0.90),
+    }]);
+    itemId = rows[0]?.id;
+  }
+
+  const subtotalCents = items.reduce((s, i) => s + (i.id === igual?.id ? 0 : Number(i.line_total_cents || 0)), 0) + lineTotalCents;
+  const totalCents = subtotalCents + (order.shipping_cents || 0) - Math.min(order.discount_cents || 0, subtotalCents);
+  await patch('orders', { id: `eq.${order.id}` }, { subtotal_cents: subtotalCents, total_cents: totalCents });
+  return { itemId, cantidad: qty, precio: unitPriceCents / 100, subtotal: subtotalCents / 100, total: totalCents / 100 };
+}
+
 // Estimated package of an order from its presentations' weight and box (Información de entrega step 2, 24 Dec 2026).
 async function getOrderPackage(orderNumber) {
   const orders = await get('orders', { order_number: `eq.${orderNumber}`, select: 'id' });
@@ -1714,6 +1786,7 @@ module.exports = {
   updateAddress,
   deleteAddress,
   updateOrderItem,
+  addOrderItem,
   updateOrderShipping,
   getCustomerPrices,
   upsertCustomerPrices,
