@@ -739,6 +739,10 @@ function mapOrder(o, items = [], payments = []) {
         departamento: addr.department || (isPickup ? (addr.pickup_department || '') : ''),
         tipoEnvio:    addr.tipo  || (isPickup ? 'SEDE' : ''),
         empresaEnvio: addr.courier || '',
+        // Agencia elegida en Editar entrega (24 Dec 2026)
+        agenciaEnvio:     addr.agency || '',
+        agenciaDireccion: addr.agency_address || '',
+        agenciaCiudad:    [addr.agency_district, addr.agency_department].filter(Boolean).join(', '),
         // Campos extra para el widget de entrega
         pickupName:   isPickup ? (addr.pickup_name || '') : '',
         pickupAddress: isPickup ? (addr.pickup_address || '') : '',
