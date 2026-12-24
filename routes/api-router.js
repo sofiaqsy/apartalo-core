@@ -7,6 +7,7 @@
  */
 
 const express = require('express');
+const { camposPaquete, paqueteApi } = require('../core/services/paquete');
 const router = express.Router();
 const acceso = require('../core/services/acceso-instancia');
 
@@ -506,6 +507,20 @@ router.patch('/pedidos/:businessId/:pedidoId/items', guards.order, async (req, r
     res.json({ success: true, ...result });
   } catch (error) {
     console.error('[Items] Error:', error.message);
+    res.status(error.status || 500).json({ error: error.message });
+  }
+});
+
+// Estimated package of the order (weight, box, Shalom size, what is missing). 24 Dec 2026.
+router.get('/pedidos/:businessId/:pedidoId/paquete', guards.order, async (req, res) => {
+  try {
+    const { businessId, pedidoId } = req.params;
+    const negocio = negociosService.getById(businessId);
+    if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
+    if (!negocio.plataformaExterna) return res.status(400).json({ error: 'Solo disponible para pedidos Supabase' });
+    res.json({ success: true, paquete: await supabaseService.getOrderPackage(pedidoId) });
+  } catch (error) {
+    console.error('[Paquete] Error:', error.message);
     res.status(error.status || 500).json({ error: error.message });
   }
 });
@@ -1162,6 +1177,7 @@ router.get('/productos/:businessId', async (req, res) => {
           orden:        pp.sort_order || 0,
           predeterminada: pp.is_default || false,
           molienda:     pp.grind || [],
+          ...paqueteApi(pp),
           imageUrl:     pp.image_url || null,
         })),
         _totalSold: sp.totalSold || 0,
@@ -1233,6 +1249,7 @@ router.get('/productos/:businessId', async (req, res) => {
               orden:        pp.sort_order || 0,
               predeterminada: pp.is_default || false,
               molienda:     pp.grind || [],
+          ...paqueteApi(pp),
               imageUrl:     pp.image_url || null
             })),
             _totalSold: sp.totalSold || 0
@@ -1500,6 +1517,7 @@ router.get('/productos/:businessId/:productId/presentaciones', guards.product, a
         orden:        pp.sort_order || 0,
         predeterminada: pp.is_default || false,
         molienda:     pp.grind || [],
+          ...paqueteApi(pp),
         visible:      pp.is_visible !== false,
         fotos:        pp.fotos || [],
         imageUrl:     pp.image_url || null
@@ -1548,7 +1566,8 @@ router.post('/productos/:businessId/:productId/presentaciones', guards.product, 
       sortOrder:    parseInt(orden) || 0,
       isDefault:    predeterminada || false,
       isVisible:    visible !== false,
-      grind:        Array.isArray(molienda) ? molienda : []
+      grind:        Array.isArray(molienda) ? molienda : [],
+      paquete:      camposPaquete(req.body)
     });
     if (!created) return res.status(500).json({ error: 'No se pudo crear la presentación' });
 
@@ -1588,6 +1607,7 @@ router.put('/productos/:businessId/:productId/presentaciones/:presentationId', g
     if (predeterminada !== undefined) fields.is_default = predeterminada;
     if (molienda  !== undefined) fields.grind        = Array.isArray(molienda) ? molienda : [];
     if (visible   !== undefined) fields.is_visible   = visible === true;
+    Object.assign(fields, camposPaquete(req.body)); // peso y caja (fincas 0119), solo si vinieron
 
     const updated = await supabaseService.updatePresentation(presentationId, fields);
     await activarDespuesDePrecio(productId);

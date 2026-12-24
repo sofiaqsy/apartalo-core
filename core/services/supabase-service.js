@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { paqueteApi, estimarPaquete } = require('./paquete');
 const { cantidadValida } = require('./cantidad-pedido');
 const { crearLecturaCompartida } = require('./lectura-compartida');
 const { fechaLima, fechaLimaDosCifras, horaLima, fechaHoraLima } = require('./fecha-lima');
@@ -149,7 +150,7 @@ async function currentGreenLots(products) {
 
 // ─── PRODUCT PRESENTATIONS ────────────────────────────────────────────────────
 
-const PRESENTATION_SELECT = 'id,product_id,pack_size,unit,price_cents,b2b_price_cents,min_qty_for_b2b,stock,min_order_qty,sort_order,is_default,is_visible,grind';
+const PRESENTATION_SELECT = 'id,product_id,pack_size,unit,price_cents,b2b_price_cents,min_qty_for_b2b,stock,min_order_qty,sort_order,is_default,is_visible,grind,package_weight_kg,box_length_cm,box_width_cm,box_height_cm';
 
 async function getPresentations(productId) {
   const [presentations, mediaRows] = await Promise.all([
@@ -298,7 +299,7 @@ async function getProductsWithPresentations(farmId) {
     .sort((a, b) => b.totalSold - a.totalSold || a.name.localeCompare(b.name));
 }
 
-async function createPresentation(productId, { packSize, unit, priceCents, b2bPriceCents, minQtyForB2b, stock, minOrderQty, sortOrder, isDefault, isVisible, grind }) {
+async function createPresentation(productId, { packSize, unit, priceCents, b2bPriceCents, minQtyForB2b, stock, minOrderQty, sortOrder, isDefault, isVisible, grind, paquete }) {
   const body = {
     product_id:    productId,
     pack_size:     packSize || 1,
@@ -313,6 +314,8 @@ async function createPresentation(productId, { packSize, unit, priceCents, b2bPr
   };
   if (b2bPriceCents != null) body.b2b_price_cents = b2bPriceCents;
   if (minQtyForB2b != null) body.min_qty_for_b2b = minQtyForB2b;
+  // Optional weight and box (fincas 0119): only the ones with a value.
+  for (const [k, v] of Object.entries(paquete || {})) if (v != null) body[k] = v;
   const rows = await post('product_presentations', body);
   return rows[0] || null;
 }
@@ -1411,6 +1414,20 @@ async function updateOrderItem(orderNumber, { presentacionId, codigo, cantidad, 
   return { subtotal: newSubtotalCents / 100, total: newTotalCents / 100 };
 }
 
+// Estimated package of an order from its presentations' weight and box (Información de entrega step 2, 24 Dec 2026).
+async function getOrderPackage(orderNumber) {
+  const orders = await get('orders', { order_number: `eq.${orderNumber}`, select: 'id' });
+  const order = orders[0];
+  if (!order) { const e = new Error(`Pedido no encontrado: ${orderNumber}`); e.status = 404; throw e; }
+  const items = await get('order_items', { order_id: `eq.${order.id}`, select: 'product_name,quantity,presentation_id' });
+  const ids = [...new Set(items.map(i => i.presentation_id).filter(Boolean))];
+  const pres = ids.length
+    ? await get('product_presentations', { id: `in.(${ids.join(',')})`, select: 'id,package_weight_kg,box_length_cm,box_width_cm,box_height_cm' })
+    : [];
+  const byId = new Map(pres.map(p => [p.id, paqueteApi(p)]));
+  return estimarPaquete(items.map(i => ({ nombre: i.product_name, cantidad: i.quantity, ...(byId.get(i.presentation_id) || {}) })));
+}
+
 async function updateOrderShipping(orderNumber, shippingCents) {
   const shipping = Math.round(shippingCents || 0);
   const url = `${base()}/rest/v1/orders?order_number=eq.${encodeURIComponent(orderNumber)}&select=id,subtotal_cents,discount_cents`;
@@ -1575,6 +1592,7 @@ module.exports = {
   // Low-level REST helpers, exported so other services (ownership checks, identity)
   // reuse the same base URL and service-role headers instead of duplicating them.
   get, post, patch, deleteRow,
+  getOrderPackage,
   getRawSalesCounts,
   getAdminFarmsByPhone,
   getFarm,
