@@ -210,3 +210,36 @@ describe('tuestaCafe (24 Dec 2026)', () => {
     expect(await tuestaCafe(jest.fn(async () => []), 'farm-plantas')).toBe(false);
   });
 });
+
+describe('activarConPrecio (draft becomes active with a price, 24 Dec 2026)', () => {
+  const { activarConPrecio } = require('../../core/services/product-info');
+  const hacer = (status, conPrecio) => {
+    const patches = [];
+    const get = async (tabla) => (tabla === 'products' ? (status ? [{ id: 'p1', status }] : []) : conPrecio ? [{ id: 'pp1' }] : []);
+    const patch = async (...a) => { patches.push(a); return []; };
+    return { get, patch, patches };
+  };
+  test('a draft with a priced presentation becomes active', async () => {
+    const m = hacer('draft', true);
+    expect(await activarConPrecio(m.get, m.patch, 'p1')).toBe(true);
+    expect(m.patches).toEqual([['products', { id: 'eq.p1', status: 'eq.draft' }, { status: 'active' }]]);
+  });
+  test('a draft without a price stays a draft', async () => {
+    const m = hacer('draft', false);
+    expect(await activarConPrecio(m.get, m.patch, 'p1')).toBe(false);
+    expect(m.patches).toEqual([]);
+  });
+  test('archived and active products are not touched', async () => {
+    for (const st of ['archived', 'active']) {
+      const m = hacer(st, true);
+      expect(await activarConPrecio(m.get, m.patch, 'p1')).toBe(false);
+      expect(m.patches).toEqual([]);
+    }
+  });
+  test('no product id or unknown product does nothing', async () => {
+    const m = hacer(null, true);
+    expect(await activarConPrecio(m.get, m.patch, '')).toBe(false);
+    expect(await activarConPrecio(m.get, m.patch, 'x')).toBe(false);
+    expect(m.patches).toEqual([]);
+  });
+});

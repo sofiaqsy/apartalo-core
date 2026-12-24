@@ -211,4 +211,22 @@ function createProductInfo({ get, patch }) {
   return { getInfo, updateInfo };
 }
 
-module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT, tuestaCafe };
+/**
+ * A draft product becomes active as soon as one of its presentations has a price
+ * (General Manager, 24 Dec 2026: "automatic with a price"; before, a product made in the app
+ * stayed a draft and never reached Nuevo Pedido). Only draft -> active: an archived product stays archived.
+ * Returns true when it activated the product.
+ */
+async function activarConPrecio(get, patch, productId) {
+  if (!productId) return false;
+  const [productos, presentaciones] = await Promise.all([
+    get('products', { id: `eq.${productId}`, select: 'id,status', limit: 1 }),
+    get('product_presentations', { product_id: `eq.${productId}`, price_cents: 'gt.0', select: 'id', limit: 1 }),
+  ]);
+  const producto = (productos || [])[0];
+  if (!producto || producto.status !== 'draft' || !(presentaciones || []).length) return false;
+  await patch('products', { id: `eq.${productId}`, status: 'eq.draft' }, { status: 'active' });
+  return true;
+}
+
+module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT, tuestaCafe, activarConPrecio };

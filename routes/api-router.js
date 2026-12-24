@@ -1510,6 +1510,16 @@ router.get('/productos/:businessId/:productId/presentaciones', guards.product, a
   }
 });
 
+// A draft product becomes active once it has a priced presentation (24 Dec 2026). Never blocks the save.
+async function activarDespuesDePrecio(productId) {
+  try {
+    const supabaseService = require('../core/services/supabase-service');
+    await require('../core/services/product-info').activarConPrecio(supabaseService.get, supabaseService.patch, productId);
+  } catch (e) {
+    console.error('[productos/activar]', e.message);
+  }
+}
+
 router.post('/productos/:businessId/:productId/presentaciones', guards.product, async (req, res) => {
   try {
     const { businessId, productId } = req.params;
@@ -1542,6 +1552,7 @@ router.post('/productos/:businessId/:productId/presentaciones', guards.product, 
     });
     if (!created) return res.status(500).json({ error: 'No se pudo crear la presentación' });
 
+    await activarDespuesDePrecio(productId);
     res.status(201).json({ success: true, mensaje: 'Presentación creada', presentacion: { id: created.id } });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1579,6 +1590,7 @@ router.put('/productos/:businessId/:productId/presentaciones/:presentationId', g
     if (visible   !== undefined) fields.is_visible   = visible === true;
 
     const updated = await supabaseService.updatePresentation(presentationId, fields);
+    await activarDespuesDePrecio(productId);
     res.json({ success: true, mensaje: 'Presentación actualizada', presentacion: updated });
   } catch (error) {
     res.status(500).json({ error: error.message });
