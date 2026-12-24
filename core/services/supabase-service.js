@@ -65,7 +65,7 @@ async function getAllProducts(farmId) {
   return get('products', { farm_id: `eq.${farmId}`, select: PRODUCT_SELECT, order: 'name.asc' });
 }
 
-async function createProduct(farmId, { name, description, priceCents, stock, images, status, unit, b2bPriceCents, minOrderQty }) {
+async function createProduct(farmId, { name, description, priceCents, stock, images, status, unit, b2bPriceCents, minOrderQty, manualStock }) {
   const slug = name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') + '-' + Date.now();
   const body = {
     farm_id:       farmId,
@@ -81,6 +81,11 @@ async function createProduct(farmId, { name, description, priceCents, stock, ima
     currency:      'PEN'
   };
   if (b2bPriceCents != null) body.b2b_price_cents = b2bPriceCents;
+  // A business that does not roast types its stock by hand (General Manager, 24 Dec 2026).
+  if (typeof manualStock === 'boolean') body.manual_stock = manualStock;
+  else {
+    try { if (!(await require('./product-info').tuestaCafe(get, farmId))) body.manual_stock = true; } catch (_) { /* keep the default */ }
+  }
   const rows = await post('products', body);
   return rows[0] || null;
 }

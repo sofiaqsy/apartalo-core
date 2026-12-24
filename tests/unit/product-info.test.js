@@ -200,3 +200,13 @@ describe('service', () => {
     await expectErr(build().svc.updateInfo(U(777), { nombre: 'X' }), 404);
   });
 });
+
+describe('tuestaCafe (24 Dec 2026)', () => {
+  const { tuestaCafe } = require('../../core/services/product-info');
+  test('a business with a green lot or a roast roasts; one with neither does not', async () => {
+    const con = t => jest.fn(async (table) => (table === t ? [{ id: 'x' }] : []));
+    expect(await tuestaCafe(con('green_lots'), 'farm-1')).toBe(true);
+    expect(await tuestaCafe(con('roast_events'), 'farm-1')).toBe(true);
+    expect(await tuestaCafe(jest.fn(async () => []), 'farm-plantas')).toBe(false);
+  });
+});

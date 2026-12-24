@@ -24,6 +24,20 @@ const LIMITS = Object.freeze({ nombre: 120, descripcionBreve: 300, detalle: 5000
 
 const INFO_SELECT = 'id,farm_id,name,description,detail,category_id,variety_id,roast_level_id,process_method_id,drying_method_id,sensory_notes,manual_stock,currency,green_lot_id';
 
+/**
+ * Does this business roast coffee? It does when it has a green lot or a roast. A business that does not (for example
+ * Anturio Wasi, plants; General Manager, 24 Dec 2026) types its stock by hand, so its new products start with
+ * manual stock and the app hides the coffee words. Coffee businesses keep everything as before.
+ */
+async function tuestaCafe(get, farmId) {
+  if (!farmId) return true;
+  const [lotes, tuestes] = await Promise.all([
+    get('green_lots', { roastery_farm_id: `eq.${farmId}`, select: 'id', limit: 1 }),
+    get('roast_events', { farm_id: `eq.${farmId}`, select: 'id', limit: 1 }),
+  ]);
+  return (lotes || []).length > 0 || (tuestes || []).length > 0;
+}
+
 class InfoError extends Error {
   constructor(status, message, field) { super(message); this.status = status; this.field = field || null; }
 }
@@ -157,7 +171,10 @@ function createProductInfo({ get, patch }) {
     ]);
     const opts = rows => (rows || []).map(r => ({ id: r.id, nombre: r.name }));
     const variedadesOpts = opts(variedades);
+    let tuesta = true;
+    try { tuesta = await tuestaCafe(get, farmId); } catch (_) { tuesta = true; }
     return {
+      tuestaCafe: tuesta,
       categorias: opts(categorias), variedades: variedadesOpts, tuestes: opts(tuestes), procesos: opts(procesos), secados: opts(secados),
       notasSugeridas: (notas || []).map(r => r.name),
       monedas: (monedas || []).map(m => ({ codigo: m.code, nombre: m.name, simbolo: m.symbol })),
@@ -194,4 +211,4 @@ function createProductInfo({ get, patch }) {
   return { getInfo, updateInfo };
 }
 
-module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT };
+module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT, tuestaCafe };
