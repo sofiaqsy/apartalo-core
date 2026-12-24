@@ -79,7 +79,10 @@ const TARIFAS_SHALOM = {
   origen: 'Villa Rica',
   revisado: '2026-12-24',
   destinos: {
-    lima: { dias: 3, tallas: { XXS: 8, XS: 10, S: 12, M: 20, L: 26 }, porKg: 1.5, porM3: 342 },
+    // Read at Jr. Huaraz - Breña and Av Venezuela (Breña), same prices.
+    lima: { dias: 1, tallas: { XXS: 8, XS: 10, S: 12, M: 14, L: 20 }, porKg: 1, porM3: 232 },
+    // Read at "Av Lima" (Alto Selva Alegre, Arequipa); it was first taken for Lima by mistake.
+    arequipa: { dias: 3, tallas: { XXS: 8, XS: 10, S: 12, M: 20, L: 26 }, porKg: 1.5, porM3: 342 },
   },
 };
 const ORDEN_TALLAS = ['XXS', 'XS', 'S', 'M', 'L'];

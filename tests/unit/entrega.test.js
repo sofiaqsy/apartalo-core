@@ -41,17 +41,23 @@ describe('buscarAgencias', () => {
   });
 });
 
-describe('precioShalom (Villa Rica to Lima, 24 Dec 2026)', () => {
-  test('a box that fits L costs the L price', () => {
+describe('precioShalom (from Villa Rica, read on shalom.com.pe/tarifas 24 Dec 2026)', () => {
+  test('Lima: a box that fits L costs the L price, 1 day', () => {
     expect(precioShalom({ pesoKg: 1.2, caja: { largo: 20, ancho: 20, alto: 40 } }, 'Lima'))
-      .toMatchObject({ precio: 26, talla: 'L', dias: 3, segun: 'caja' });
+      .toMatchObject({ precio: 20, talla: 'L', dias: 1, segun: 'caja' });
   });
-  test('Otra medida: the biggest of L, kg and m3 (the 60 cm box costs S/ 74)', () => {
-    expect(precioShalom({ pesoKg: 1, caja: { largo: 60, ancho: 60, alto: 60 } }, 'lima').precio).toBe(74);
-    expect(precioShalom({ pesoKg: 40, caja: { largo: 50, ancho: 40, alto: 30 } }, 'Lima').precio).toBe(60);
+  test('Lima Otra medida: the biggest of L, kg and m3 (90 x 90 x 90 costs S/ 169, as Shalom shows)', () => {
+    expect(precioShalom({ pesoKg: 3.6, caja: { largo: 90, ancho: 90, alto: 90 } }, 'lima').precio).toBe(169);
+    expect(precioShalom({ pesoKg: 1, caja: { largo: 60, ancho: 60, alto: 60 } }, 'Lima').precio).toBe(50);
+    expect(precioShalom({ pesoKg: 40, caja: { largo: 50, ancho: 40, alto: 30 } }, 'Lima').precio).toBe(40);
   });
-  test('without a box it uses the weight', () => {
-    expect(precioShalom({ pesoKg: 0.4 }, 'Lima')).toMatchObject({ precio: 10, talla: 'XS', segun: 'peso' });
+  test('Lima without a box uses the weight (3.6 kg is M, S/ 14)', () => {
+    expect(precioShalom({ pesoKg: 3.6 }, 'Lima')).toMatchObject({ precio: 14, talla: 'M', segun: 'peso' });
+    expect(precioShalom({ pesoKg: 0.4 }, 'Lima')).toMatchObject({ precio: 10, talla: 'XS' });
+  });
+  test('Arequipa: 3 days, L S/ 26, 60 cm box S/ 74', () => {
+    expect(precioShalom({ pesoKg: 1.2, caja: { largo: 20, ancho: 20, alto: 40 } }, 'Arequipa')).toMatchObject({ precio: 26, dias: 3 });
+    expect(precioShalom({ pesoKg: 1, caja: { largo: 60, ancho: 60, alto: 60 } }, 'Arequipa').precio).toBe(74);
   });
   test('a destination not checked yet has no price, and says why', () => {
     const r = precioShalom({ pesoKg: 1 }, 'Cusco');
