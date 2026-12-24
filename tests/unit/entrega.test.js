@@ -114,6 +114,9 @@ describe('what each Shalom agency receives (Shalom Pro, 24 Dec 2026)', () => {
     expect(buscarAgencias(ag, 'agencia', 1, 20, cubo90).agencias.map(a => a.nombre)).toEqual(['Agencia Mediana', 'Agencia Sin Tipo']);
     const m = sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3).find(a => a.id === 'm');
     expect(m.recibeHasta).toBe('hasta 25 kg / 0.12 m³');
+    const sin = sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3).find(a => a.id === 'd').distanciaKm;
+    const con = sugerirAgencias(ag, { distrito: 'Lima', departamento: 'Lima' }, 3, cubo90).find(a => a.id === 'd').distanciaKm;
+    expect(con).toBe(sin);
   });
 
   test('saving refuses an agency that cannot receive the package', () => {

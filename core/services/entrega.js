@@ -76,8 +76,9 @@ function agenciaApi(a, punto, paquete) {
 
 // The n nearest active agencies in the customer's department that can receive the package.
 function sugerirAgencias(agencias, destino = {}, n = 3, paquete = null) {
+  // The customer's point comes from every active agency, so distances don't move with the package.
+  const { punto } = puntoDestino(agencias.filter(a => a.is_active !== false), destino);
   const activas = agencias.filter(a => a.is_active !== false && recibePaquete(a, paquete) !== false);
-  const { punto } = puntoDestino(activas, destino);
   let lista = destino.departamento ? activas.filter(a => coincide(a.department, destino.departamento)) : activas;
   if (!lista.length) lista = activas;
   const conDist = lista.map(a => agenciaApi(a, punto, paquete));
