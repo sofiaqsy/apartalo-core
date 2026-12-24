@@ -30,6 +30,7 @@ function toPublic(p) {
     .map(pp => ({
       id: pp.id, packSize: pp.pack_size, unit: pp.unit, price: (pp.price_cents || 0) / 100,
       available: usesNoStock(pp.unit) || (pp.stock || 0) > 0, photoUrl: pp.image_url || null,
+      ...(pp.height_label ? { heightLabel: pp.height_label } : {}),
     }));
   if (!presentations.length) return null; // nothing to sell or no price: not shown
   return {

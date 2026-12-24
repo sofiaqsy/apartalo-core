@@ -149,7 +149,7 @@ async function currentGreenLots(products) {
 
 // ─── PRODUCT PRESENTATIONS ────────────────────────────────────────────────────
 
-const PRESENTATION_SELECT = 'id,product_id,pack_size,unit,price_cents,b2b_price_cents,min_qty_for_b2b,stock,min_order_qty,sort_order,is_default,is_visible,grind';
+const PRESENTATION_SELECT = 'id,product_id,pack_size,unit,price_cents,b2b_price_cents,min_qty_for_b2b,stock,min_order_qty,sort_order,is_default,is_visible,grind,height_label';
 
 async function getPresentations(productId) {
   const [presentations, mediaRows] = await Promise.all([
@@ -298,7 +298,7 @@ async function getProductsWithPresentations(farmId) {
     .sort((a, b) => b.totalSold - a.totalSold || a.name.localeCompare(b.name));
 }
 
-async function createPresentation(productId, { packSize, unit, priceCents, b2bPriceCents, minQtyForB2b, stock, minOrderQty, sortOrder, isDefault, isVisible, grind }) {
+async function createPresentation(productId, { packSize, unit, priceCents, b2bPriceCents, minQtyForB2b, stock, minOrderQty, sortOrder, isDefault, isVisible, grind, heightLabel }) {
   const body = {
     product_id:    productId,
     pack_size:     packSize || 1,
@@ -313,6 +313,7 @@ async function createPresentation(productId, { packSize, unit, priceCents, b2bPr
   };
   if (b2bPriceCents != null) body.b2b_price_cents = b2bPriceCents;
   if (minQtyForB2b != null) body.min_qty_for_b2b = minQtyForB2b;
+  if (heightLabel) body.height_label = heightLabel;
   const rows = await post('product_presentations', body);
   return rows[0] || null;
 }

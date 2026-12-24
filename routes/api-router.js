@@ -1162,6 +1162,7 @@ router.get('/productos/:businessId', async (req, res) => {
           orden:        pp.sort_order || 0,
           predeterminada: pp.is_default || false,
           molienda:     pp.grind || [],
+          altura:       pp.height_label || null,
           imageUrl:     pp.image_url || null,
         })),
         _totalSold: sp.totalSold || 0,
@@ -1233,6 +1234,7 @@ router.get('/productos/:businessId', async (req, res) => {
               orden:        pp.sort_order || 0,
               predeterminada: pp.is_default || false,
               molienda:     pp.grind || [],
+              altura:       pp.height_label || null,
               imageUrl:     pp.image_url || null
             })),
             _totalSold: sp.totalSold || 0
@@ -1500,6 +1502,7 @@ router.get('/productos/:businessId/:productId/presentaciones', guards.product, a
         orden:        pp.sort_order || 0,
         predeterminada: pp.is_default || false,
         molienda:     pp.grind || [],
+        altura:       pp.height_label || null,
         visible:      pp.is_visible !== false,
         fotos:        pp.fotos || [],
         imageUrl:     pp.image_url || null
@@ -1510,10 +1513,12 @@ router.get('/productos/:businessId/:productId/presentaciones', guards.product, a
   }
 });
 
+const { limpiarAltura } = require('../core/services/product-info');
+
 router.post('/productos/:businessId/:productId/presentaciones', guards.product, async (req, res) => {
   try {
     const { businessId, productId } = req.params;
-    const { contenido, unidad, precio, precioB2b, cantidadB2b, stock, pedidoMinimo, orden, predeterminada, molienda, visible } = req.body;
+    const { contenido, unidad, precio, precioB2b, cantidadB2b, stock, pedidoMinimo, orden, predeterminada, molienda, visible, altura } = req.body;
     if (contenido === undefined || !unidad || precio === undefined) {
       return res.status(400).json({ error: 'Campos requeridos: contenido, unidad, precio' });
     }
@@ -1538,7 +1543,8 @@ router.post('/productos/:businessId/:productId/presentaciones', guards.product, 
       sortOrder:    parseInt(orden) || 0,
       isDefault:    predeterminada || false,
       isVisible:    visible !== false,
-      grind:        Array.isArray(molienda) ? molienda : []
+      grind:        Array.isArray(molienda) ? molienda : [],
+      heightLabel:  limpiarAltura(altura)
     });
     if (!created) return res.status(500).json({ error: 'No se pudo crear la presentación' });
 
@@ -1551,7 +1557,7 @@ router.post('/productos/:businessId/:productId/presentaciones', guards.product, 
 router.put('/productos/:businessId/:productId/presentaciones/:presentationId', guards.presentation, async (req, res) => {
   try {
     const { businessId, productId, presentationId } = req.params;
-    const { contenido, unidad, precio, precioB2b, cantidadB2b, stock, pedidoMinimo, orden, predeterminada, molienda, visible } = req.body;
+    const { contenido, unidad, precio, precioB2b, cantidadB2b, stock, pedidoMinimo, orden, predeterminada, molienda, visible, altura } = req.body;
     const negocio = negociosService.getById(businessId);
     if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
 
@@ -1577,6 +1583,7 @@ router.put('/productos/:businessId/:productId/presentaciones/:presentationId', g
     if (predeterminada !== undefined) fields.is_default = predeterminada;
     if (molienda  !== undefined) fields.grind        = Array.isArray(molienda) ? molienda : [];
     if (visible   !== undefined) fields.is_visible   = visible === true;
+    if (altura    !== undefined) fields.height_label = limpiarAltura(altura);
 
     const updated = await supabaseService.updatePresentation(presentationId, fields);
     res.json({ success: true, mensaje: 'Presentación actualizada', presentacion: updated });

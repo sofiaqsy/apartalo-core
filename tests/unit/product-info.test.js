@@ -210,3 +210,15 @@ describe('tuestaCafe (24 Dec 2026)', () => {
     expect(await tuestaCafe(jest.fn(async () => []), 'farm-plantas')).toBe(false);
   });
 });
+
+describe('limpiarAltura (plant height of a presentation, 24 Dec 2026)', () => {
+  const { limpiarAltura } = require('../../core/services/product-info');
+  test('keeps the text, trims spaces, empty becomes null, at most 40 characters', () => {
+    expect(limpiarAltura('  35-38   cm ')).toBe('35-38 cm');
+    expect(limpiarAltura('')).toBeNull();
+    expect(limpiarAltura('   ')).toBeNull();
+    expect(limpiarAltura(null)).toBeNull();
+    expect(limpiarAltura(undefined)).toBeNull();
+    expect(limpiarAltura('x'.repeat(60))).toHaveLength(40);
+  });
+});
