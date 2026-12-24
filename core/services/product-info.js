@@ -211,11 +211,4 @@ function createProductInfo({ get, patch }) {
   return { getInfo, updateInfo };
 }
 
-// Optional size next to a presentation ("35-38 cm" for a plant in Maceta #15; 24 Dec 2026). Empty -> null, at most 40 characters.
-function limpiarAltura(v) {
-  if (v == null) return null;
-  const t = String(v).trim().replace(/\s+/g, ' ');
-  return t ? t.slice(0, 40) : null;
-}
-
-module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT, tuestaCafe, limpiarAltura };
+module.exports = { createProductInfo, buildUpdate, toApi, InfoError, LIMITS, INFO_SELECT, tuestaCafe };
