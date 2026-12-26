@@ -764,6 +764,7 @@ function mapOrder(o, items = [], payments = []) {
         id: i.product_id, codigo: i.product_id, nombre: i.product_name,
         cantidad: parseFloat(i.quantity), precio: i.unit_price_cents / 100,
         subtotal: i.line_total_cents / 100, unit: i.unit,
+        packSize: i.pack_size != null ? Number(i.pack_size) : null,
         presentacionId: i.presentation_id || null,
         grind: i.grind || null,
         source_event_id: i.source_event_id || null,
